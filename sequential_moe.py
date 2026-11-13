@@ -1,0 +1,99 @@
+import math
+
+import torch
+import torch.nn.functional as F
+
+seed = 15418
+torch.manual_seed(seed)
+
+N = 512                 # tokens in the batch
+d_model = 64            # token embedding size
+d_ff = 4 * d_model      # hidden size of ach expert
+E = 8                   # number of experts
+C = 1.25                # capacity factor
+
+# Plain tensors (no nn.Linear) so these exact weights can be dumped for the C++ side.
+# Dividing by sqrt(fan_in) keeps activations around size 1 (matters for FP16).
+x = torch.randn(N, d_model)
+Wg = torch.randn(d_model, E) / math.sqrt(d_model)
+b = torch.zeros(E)
+k_hot = 1 # we bias the first k_hot experts to take on more tokens
+s = 1 # skew nob
+b[:k_hot] += s
+
+W1 = torch.randn(E, d_model, d_ff) / math.sqrt(d_model)
+W2 = torch.randn(E, d_ff, d_model) / math.sqrt(d_ff)
+
+
+def moe_forward(x, Wg, b, W1, W2, C):
+    # x: (N, d_model), one row per token
+    N, E = x.shape[0], W1.shape[0]
+    router_probs = F.softmax(x @ Wg + b, dim=-1)  # (N, E), for each token a probability distribution over experts
+    weights, indices = router_probs.max(dim=-1)   # (N,), (N,): top-1 gate weight and chosen expert
+    cap = math.ceil(C * N / E)                    # max tokens per expert
+
+    output = torch.zeros_like(x)              # dropped tokens stay 0
+    for expert_id in range(E):
+        relevant_token_ids = torch.where(indices == expert_id)[0]  # if mask is (True, True, False, True) --> tensor([0, 1, 3])
+        relevant_token_ids = relevant_token_ids[:cap]              # keep the first `cap` tokens by index, drop the rest
+        relevant_tokens = x[relevant_token_ids]                    # (n_kept, d_model)
+        expert_output = F.gelu(relevant_tokens @ W1[expert_id]) @ W2[expert_id]
+        output[relevant_token_ids] = expert_output * weights[relevant_token_ids, None]
+
+    return output, indices, weights
+
+
+def moe_forward_slow(x, Wg, b, W1, W2, C):
+    # Same layer, written as literally as possible: one token at a time, in index
+    # order, so "first cap tokens per expert are kept" is just a counter.
+    N, E = x.shape[0], W1.shape[0]
+    cap = math.ceil(C * N / E)
+    used = [0] * E                       # slots each expert has filled so far
+    output = torch.zeros_like(x)
+    for t in range(N):
+        probs = F.softmax(x[t] @ Wg + b, dim=-1)
+        e = int(probs.argmax())
+        if used[e] < cap:
+            used[e] += 1
+            output[t] = probs[e] * (F.gelu(x[t] @ W1[e]) @ W2[e])
+        # else: dropped, stays 0
+    return output
+
+
+def check(x, Wg, b, W1, W2, C):
+    N, E = x.shape[0], W1.shape[0]
+
+    # 1. Batched and token-by-token versions agree.
+    y_fast, _, _ = moe_forward(x, Wg, b, W1, W2, C)
+    y_slow = moe_forward_slow(x, Wg, b, W1, W2, C)
+    max_diff = (y_fast - y_slow).abs().max().item()
+    assert torch.allclose(y_fast, y_slow, rtol=1e-4, atol=1e-5), f"fast and slow disagree (max diff {max_diff:.2e})"
+
+    # 2. With C = E, cap = N, so no token can be dropped: every output row is non-zero.
+    y_big, _, _ = moe_forward(x, Wg, b, W1, W2, C=E)
+    assert (y_big.abs().sum(dim=1) > 0).all(), "tokens dropped with unlimited capacity"
+
+    # 3. With a tight capacity, the number of all-zero rows equals the predicted drop count.
+    C_small = 0.5
+    y_small, idx, _ = moe_forward(x, Wg, b, W1, W2, C_small)
+    cap = math.ceil(C_small * N / E)
+    expected = (torch.bincount(idx, minlength=E) - cap).clamp(min=0).sum().item()
+    actual = (y_small.abs().sum(dim=1) == 0).sum().item()
+    assert actual == expected, f"dropped {actual} tokens, expected {expected}"
+
+    print(f"reference self-checks: PASS (fast vs slow max diff {max_diff:.2e}, {expected} drops at C={C_small})")
+
+
+if __name__ == "__main__":
+    check(x, Wg, b, W1, W2, C)
+
+    y, indices, weights = moe_forward(x, Wg, b, W1, W2, C)
+
+    cap = math.ceil(C * N / E)
+    counts = torch.bincount(indices, minlength=E)  # where the router sent tokens, before capacity
+    kept = counts.clamp(max=cap)                   # what each expert actually processed
+    dropped = (counts - cap).clamp(min=0).sum().item()
+    print(f"N={N} d_model={d_model} d_ff={d_ff} E={E} C={C} cap={cap} k_hot={k_hot} s={s}")
+    print(f"routed per expert:    {counts.tolist()}")
+    print(f"processed per expert: {kept.tolist()}")
+    print(f"imbalance rho = {counts.max().item() / (N / E):.2f}, dropped {dropped}/{N} ({dropped / N:.1%})")

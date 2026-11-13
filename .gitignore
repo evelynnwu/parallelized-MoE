@@ -1,0 +1,5 @@
+objs/
+bin/
+*.out
+__pycache__/
+.venv/
