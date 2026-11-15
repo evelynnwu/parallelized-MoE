@@ -1,8 +1,9 @@
-# Step-3 sanity checks: a CUDA kernel, a cuBLAS FP16 GEMM, and MPI + CUDA together.
+# MoE forward pass (bin/moe) plus toolchain sanity checks.
 #
 #   make                     build everything into bin/
-#   make GPU_ARCHS=70        build only for V100 (PSC); see `make info` / bin/hello_cuda for your GPU
-#   make run                 run all three checks on the current machine
+#   make GPU_ARCHS=75        build only for your GPU (75 = GHC RTX 2080, 70 = PSC V100)
+#   make check               generate data/small with sequential_moe.py, run bin/moe on it
+#   make run                 run the three sanity checks on the current machine
 #
 # Same shape as asst2: .cu files go through nvcc, .cpp files through the host
 # (here MPI) compiler, and the final link adds the CUDA runtime with -lcudart.
@@ -24,9 +25,30 @@ LDLIBS    := -lcudart
 
 OBJDIR := objs
 BINDIR := bin
-BINS   := $(BINDIR)/hello_cuda $(BINDIR)/cublas_test $(BINDIR)/mpi_hello
+BINS   := $(BINDIR)/moe $(BINDIR)/hello_cuda $(BINDIR)/cublas_test $(BINDIR)/mpi_hello
 
 all: $(BINS)
+
+# MoE: main.cpp and dataio.cpp have no CUDA, so they build with mpicxx (ready
+# for the MPI versions); moe.cu builds with nvcc.
+MOE_OBJS := $(OBJDIR)/main.o $(OBJDIR)/dataio.o $(OBJDIR)/moe.o
+
+$(BINDIR)/moe: $(MOE_OBJS) | $(BINDIR)
+	$(MPICXX) $^ -o $@ $(LDFLAGS) $(LDLIBS) -lcublas
+
+$(OBJDIR)/%.o: src/%.cpp src/dataio.h src/moe.h | $(OBJDIR)
+	$(MPICXX) $(CXXFLAGS) -c $< -o $@
+
+$(OBJDIR)/moe.o: src/moe.cu src/moe.h src/dataio.h src/cuda_check.h | $(OBJDIR)
+	$(NVCC) $(NVCCFLAGS) -c $< -o $@
+
+data/small/config.txt: sequential_moe.py
+	python3 sequential_moe.py --out data/small
+
+check: $(BINDIR)/moe data/small/config.txt
+	./$(BINDIR)/moe data/small
+
+# Sanity checks
 
 # Pure CUDA programs: nvcc compiles and links in one step.
 $(BINDIR)/hello_cuda: sanity/hello_cuda.cu sanity/common.h | $(BINDIR)
@@ -67,4 +89,4 @@ info:
 clean:
 	rm -rf $(OBJDIR) $(BINDIR)
 
-.PHONY: all run info clean
+.PHONY: all check run info clean

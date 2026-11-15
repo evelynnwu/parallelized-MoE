@@ -1,10 +1,14 @@
+import argparse
 import math
+import os
 
 import torch
 import torch.nn.functional as F
 
 seed = 15418
 torch.manual_seed(seed)
+
+# Global Constants
 
 N = 512                 # tokens in the batch
 d_model = 64            # token embedding size
@@ -14,15 +18,17 @@ C = 1.25                # capacity factor
 
 # Plain tensors (no nn.Linear) so these exact weights can be dumped for the C++ side.
 # Dividing by sqrt(fan_in) keeps activations around size 1 (matters for FP16).
-x = torch.randn(N, d_model)
+# x, W1, W2 are rounded to FP16 (then kept as FP32 here) so the reference sees exactly
+# the values the GPU will load; the router (Wg, b) stays FP32 on both sides.
+x = torch.randn(N, d_model).half().float()
 Wg = torch.randn(d_model, E) / math.sqrt(d_model)
 b = torch.zeros(E)
 k_hot = 1 # we bias the first k_hot experts to take on more tokens
 s = 1 # skew nob
 b[:k_hot] += s
 
-W1 = torch.randn(E, d_model, d_ff) / math.sqrt(d_model)
-W2 = torch.randn(E, d_ff, d_model) / math.sqrt(d_ff)
+W1 = (torch.randn(E, d_model, d_ff) / math.sqrt(d_model)).half().float()
+W2 = (torch.randn(E, d_ff, d_model) / math.sqrt(d_ff)).half().float()
 
 
 def moe_forward(x, Wg, b, W1, W2, C):
@@ -84,7 +90,34 @@ def check(x, Wg, b, W1, W2, C):
     print(f"reference self-checks: PASS (fast vs slow max diff {max_diff:.2e}, {expected} drops at C={C_small})")
 
 
+def dump(out_dir, y, indices, weights):
+    # Raw row-major binaries with no header, read by src/dataio.cpp. FP16 files hold
+    # IEEE half bits, the same layout as CUDA's __half.
+    os.makedirs(out_dir, exist_ok=True)
+    cap = math.ceil(C * N / E)
+    with open(os.path.join(out_dir, "config.txt"), "w") as f:
+        f.write(f"N {N}\nd_model {d_model}\nd_ff {d_ff}\nE {E}\nC {C}\ncap {cap}\n")
+        f.write(f"seed {seed}\nk_hot {k_hot}\ns {s}\n")  # informational only
+
+    def save(name, t):
+        t.contiguous().numpy().tofile(os.path.join(out_dir, name))
+
+    save("x.bin", x.half())             # [N, d_model]        fp16
+    save("Wg.bin", Wg)                  # [d_model, E]        fp32
+    save("b.bin", b)                    # [E]                 fp32
+    save("W1.bin", W1.half())           # [E, d_model, d_ff]  fp16
+    save("W2.bin", W2.half())           # [E, d_ff, d_model]  fp16
+    save("indices.bin", indices.int())  # [N]                 int32, expected expert per token
+    save("weights.bin", weights)        # [N]                 fp32,  expected gate weight
+    save("y.bin", y)                    # [N, d_model]        fp32,  expected output
+    print(f"wrote reference data to {out_dir}/")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", default="data/small", help="directory for config.txt and .bin files")
+    args = parser.parse_args()
+
     check(x, Wg, b, W1, W2, C)
 
     y, indices, weights = moe_forward(x, Wg, b, W1, W2, C)
@@ -97,3 +130,5 @@ if __name__ == "__main__":
     print(f"routed per expert:    {counts.tolist()}")
     print(f"processed per expert: {kept.tolist()}")
     print(f"imbalance rho = {counts.max().item() / (N / E):.2f}, dropped {dropped}/{N} ({dropped / N:.1%})")
+
+    dump(args.out, y, indices, weights)
