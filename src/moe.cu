@@ -10,6 +10,7 @@
 //   indices[t] = argmax_e probs[e]  
 //   weights[t] = probs[indices[t]]
 #define MAX_E 128
+#define MAX_N 4096
 
 __global__ void kernelRouter(int N, int D, int E, const __half* x, const float* Wg,
                              const float* b, int32_t* indices, float* weights) {
@@ -48,14 +49,30 @@ __global__ void kernelRouter(int N, int D, int E, const __half* x, const float* 
 //   slotToken[slot] = t
 //   expertIn[slot, :] = x[t, :]
 // Empty slots are already -1 / zero (forward() clears them).
-//
-// Order matters: atomicAdd gives positions in thread-scheduling order, not
-// token order, so the dropped set would not match the reference. Simple first
-// version: one thread per expert walking all N tokens in order. Faster later:
-// an exclusive scan over a one-hot [N, E] mask (asst2's exclusiveScan).
 __global__ void kernelDispatch(int N, int D, int E, int cap, const int32_t* indices,
                                const __half* x, int32_t* slotToken, __half* expertIn) {
-    // TODO
+
+    int e = blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= E) {
+        return;
+    }
+    int slot = e * cap;
+    for (int i = 0; i < N; i++) {
+        if (indices[i] == e) {
+            if (slot == e * cap + cap) { // more than cap tokens in this expert
+                break;
+            }
+        
+            slotToken[slot] = i;
+            for (int k = 0; k < D; k++) {
+                expertIn[slot * D + k] = x[i * D + k];
+            }
+            slot++;
+        }
+    }
+
+
+
 }
 
 // One thread per element: out[i] = GELU(in[i]):

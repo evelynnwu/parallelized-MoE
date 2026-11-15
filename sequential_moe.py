@@ -35,7 +35,7 @@ def moe_forward(x, Wg, b, W1, W2, C):
     # x: (N, d_model), one row per token
     N, E = x.shape[0], W1.shape[0]
     router_probs = F.softmax(x @ Wg + b, dim=-1)  # (N, E), for each token a probability distribution over experts
-    weights, indices = router_probs.max(dim=-1)   # (N,), (N,): top-1 gate weight and chosen expert
+    weights, indices = router_probs.max(dim=-1)   # (N,), (N,): the weight (i.e. confidence) of our top expert, and the index of the chosen expert
     cap = math.ceil(C * N / E)                    # max tokens per expert
 
     output = torch.zeros_like(x)              # dropped tokens stay 0
