@@ -5,16 +5,30 @@ import os
 import torch
 import torch.nn.functional as F
 
-seed = 15418
+# Global Constants (defaults reproduce data/small; override on the command line)
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--out", default="data/small", help="directory for config.txt and .bin files")
+parser.add_argument("--N", type=int, default=512, help="tokens in the batch")
+parser.add_argument("--d_model", type=int, default=64, help="token embedding size")
+parser.add_argument("--d_ff", type=int, default=None, help="hidden size of each expert (default 4 * d_model)")
+parser.add_argument("--E", type=int, default=8, help="number of experts")
+parser.add_argument("--C", type=float, default=1.25, help="capacity factor")
+parser.add_argument("--k_hot", type=int, default=1, help="we bias the first k_hot experts to take on more tokens")
+parser.add_argument("--s", type=float, default=1, help="skew knob, added to the router bias of the hot experts")
+parser.add_argument("--seed", type=int, default=15418)
+args = parser.parse_args()
+
+seed = args.seed
 torch.manual_seed(seed)
 
-# Global Constants
-
-N = 512                 # tokens in the batch
-d_model = 64            # token embedding size
-d_ff = 4 * d_model      # hidden size of ach expert
-E = 8                   # number of experts
-C = 1.25                # capacity factor
+N = args.N
+d_model = args.d_model
+d_ff = args.d_ff or 4 * d_model
+E = args.E
+C = args.C
+k_hot = args.k_hot
+s = args.s
 
 # Plain tensors (no nn.Linear) so these exact weights can be dumped for the C++ side.
 # Dividing by sqrt(fan_in) keeps activations around size 1 (matters for FP16).
@@ -23,8 +37,6 @@ C = 1.25                # capacity factor
 x = torch.randn(N, d_model).half().float()
 Wg = torch.randn(d_model, E) / math.sqrt(d_model)
 b = torch.zeros(E)
-k_hot = 1 # we bias the first k_hot experts to take on more tokens
-s = 1 # skew nob
 b[:k_hot] += s
 
 W1 = (torch.randn(E, d_model, d_ff) / math.sqrt(d_model)).half().float()
@@ -114,10 +126,6 @@ def dump(out_dir, y, indices, weights):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", default="data/small", help="directory for config.txt and .bin files")
-    args = parser.parse_args()
-
     check(x, Wg, b, W1, W2, C)
 
     y, indices, weights = moe_forward(x, Wg, b, W1, W2, C)

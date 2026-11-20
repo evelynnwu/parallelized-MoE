@@ -3,6 +3,8 @@
 #   make                     build everything into bin/
 #   make GPU_ARCHS=75        build only for your GPU (75 = GHC RTX 2080, 70 = PSC V100)
 #   make check               generate data/small with sequential_moe.py, run bin/moe on it
+#   make check-all           same for every case in CASES (drops, no drops, odd sizes)
+#   make check-big           proposal-sized layer, data written to BIG_DIR
 #   make run                 run the three sanity checks on the current machine
 #
 # Same shape as asst2: .cu files go through nvcc, .cpp files through the host
@@ -42,11 +44,27 @@ $(OBJDIR)/%.o: src/%.cpp src/dataio.h src/moe.h | $(OBJDIR)
 $(OBJDIR)/moe.o: src/moe.cu src/moe.h src/dataio.h src/cuda_check.h | $(OBJDIR)
 	$(NVCC) $(NVCCFLAGS) -c $< -o $@
 
-data/small/config.txt: sequential_moe.py
-	python3 sequential_moe.py --out data/small
+# Test cases for check-all: data/<case> is generated with FLAGS_<case>.
+CASES        := small drop nodrop odd
+FLAGS_small  :=
+FLAGS_drop   := --s 4 --C 1.0
+FLAGS_nodrop := --C 8
+FLAGS_odd    := --N 500 --d_model 48 --E 6
+
+data/%/config.txt: sequential_moe.py
+	python3 sequential_moe.py --out data/$* $(FLAGS_$*)
 
 check: $(BINDIR)/moe data/small/config.txt
 	./$(BINDIR)/moe data/small
+
+check-all: $(BINDIR)/moe $(foreach c,$(CASES),data/$(c)/config.txt)
+	@set -e; for c in $(CASES); do echo "== $$c"; ./$(BINDIR)/moe data/$$c; done
+
+# Proposal-sized layer (~2 GB of weights), kept off AFS.
+BIG_DIR ?= /tmp/$(USER)/moe-big
+check-big: $(BINDIR)/moe
+	python3 sequential_moe.py --out $(BIG_DIR) --N 4096 --d_model 1024 --E 128
+	./$(BINDIR)/moe $(BIG_DIR)
 
 # Sanity checks
 
@@ -89,4 +107,4 @@ info:
 clean:
 	rm -rf $(OBJDIR) $(BINDIR)
 
-.PHONY: all check run info clean
+.PHONY: all check check-all check-big run info clean
