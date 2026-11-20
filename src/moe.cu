@@ -43,12 +43,9 @@ __global__ void kernelRouter(int N, int D, int E, const __half* x, const float* 
     weights[t] = expf(logits[best] - logits[best]) / sum; 
 }
 
-// Dispatch with capacity. For each expert e, the tokens routed to e get
-// positions 0, 1, 2, ... in token-index order; tokens with position < cap are
-// kept, the rest dropped. A kept token t at position p goes to slot e*cap + p:
-//   slotToken[slot] = t
-//   expertIn[slot, :] = x[t, :]
-// Empty slots are already -1 / zero (forward() clears them).
+// one thread per expert
+// drop tokens with position >= cap
+// Empty slots are already -1
 __global__ void kernelDispatch(int N, int D, int E, int cap, const int32_t* indices,
                                const __half* x, int32_t* slotToken, __half* expertIn) {
 
