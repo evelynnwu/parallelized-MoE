@@ -107,9 +107,6 @@ def dump(out_dir, y, indices, weights):
     # IEEE half bits, the same layout as CUDA's __half.
     os.makedirs(out_dir, exist_ok=True)
     cap = math.ceil(C * N / E)
-    with open(os.path.join(out_dir, "config.txt"), "w") as f:
-        f.write(f"N {N}\nd_model {d_model}\nd_ff {d_ff}\nE {E}\nC {C}\ncap {cap}\n")
-        f.write(f"seed {seed}\nk_hot {k_hot}\ns {s}\n")  # informational only
 
     def save(name, t):
         t.contiguous().numpy().tofile(os.path.join(out_dir, name))
@@ -122,6 +119,12 @@ def dump(out_dir, y, indices, weights):
     save("indices.bin", indices.int())  # [N]                 int32, expected expert per token
     save("weights.bin", weights)        # [N]                 fp32,  expected gate weight
     save("y.bin", y)                    # [N, d_model]        fp32,  expected output
+
+    # config.txt goes last: make uses it as the "data is complete" marker, so a
+    # failed run must not leave it behind.
+    with open(os.path.join(out_dir, "config.txt"), "w") as f:
+        f.write(f"N {N}\nd_model {d_model}\nd_ff {d_ff}\nE {E}\nC {C}\ncap {cap}\n")
+        f.write(f"seed {seed}\nk_hot {k_hot}\ns {s}\n")  # informational only
     print(f"wrote reference data to {out_dir}/")
 
 
