@@ -24,8 +24,10 @@ NVCCFLAGS := -O3 -std=c++14 $(GENCODE) -ccbin $(HOST_CXX)
 CXXFLAGS  := -O3 -Wall -std=c++14
 LDFLAGS   := -L$(CUDA_HOME)/lib64
 # NVIDIA HPC SDK installs (e.g. NCSA Delta) keep cuBLAS outside the CUDA tree, in
-# <sdk>/math_libs/<cuda version>/lib64. Empty on GHC, where cuBLAS sits in lib64.
-MATH_LIBS := $(wildcard $(CUDA_HOME)/../../math_libs/$(notdir $(CUDA_HOME))/lib64)
+# <sdk>/math_libs/<cuda version>/targets/x86_64-linux/lib. Empty on GHC, where
+# cuBLAS sits in lib64.
+MATH_LIBS := $(firstword $(wildcard $(CUDA_HOME)/../../math_libs/$(notdir $(CUDA_HOME))/targets/x86_64-linux/lib \
+                                    $(CUDA_HOME)/../../math_libs/$(notdir $(CUDA_HOME))/lib64))
 comma     := ,
 LDFLAGS   += $(if $(MATH_LIBS),-L$(MATH_LIBS) -Wl$(comma)-rpath$(comma)$(MATH_LIBS))
 LDLIBS    := -lcudart
