@@ -40,6 +40,7 @@ private:
     float*   dWeights = nullptr;     // [N]  gate weight
 
     // Dispatch, fixed-capacity layout: slot = e * cap + (position within expert e)
+    int32_t*  dCursor = nullptr;     // [E]                 next free position per expert; after dispatch, tokens routed to e
     int32_t*  dSlotToken = nullptr;  // [E * cap]           token in each slot, -1 if empty
     uint16_t* dExpertIn = nullptr;   // [E * cap, d_model]  fp16, zero rows for empty slots
 
