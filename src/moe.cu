@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstdint>
 #include <cuda_fp16.h>
 
 #include "cuda_check.h"
@@ -43,33 +44,25 @@ __global__ void kernelRouter(int N, int D, int E, const __half* x, const float* 
     weights[t] = expf(logits[best] - logits[best]) / sum; 
 }
 
-// one thread per expert
-// drop tokens with position >= cap
-// Empty slots are already -1
+// One thread per token. Token t takes the next free position in its expert with
+// atomicAdd, so positions are unique but in arbitrary order (not token order):
+// with drops, which tokens are kept differs from the reference.
+// Tokens with position >= cap are dropped. Empty slots are already -1 / zero.
+// After the kernel, cursor[e] = tokens routed to e (including dropped ones).
 __global__ void kernelDispatch(int N, int D, int E, int cap, const int32_t* indices,
-                               const __half* x, int32_t* slotToken, __half* expertIn) {
+                               const __half* x, int32_t* cursor, int32_t* slotToken, __half* expertIn) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= N) return;
 
-    int e = blockIdx.x * blockDim.x + threadIdx.x;
-    if (e >= E) {
-        return;
+    int e = indices[t];
+    int pos = atomicAdd(&cursor[e], 1);  // old value, so each token gets its own position
+    if (pos >= cap) return;              // expert full: drop
+
+    int slot = e * cap + pos;
+    slotToken[slot] = t;
+    for (int k = 0; k < D; k++) {
+        expertIn[(size_t)slot * D + k] = x[(size_t)t * D + k];
     }
-    int slot = e * cap;
-    for (int i = 0; i < N; i++) {
-        if (indices[i] == e) {
-            if (slot == e * cap + cap) { // more than cap tokens in this expert
-                break;
-            }
-        
-            slotToken[slot] = i;
-            for (int k = 0; k < D; k++) {
-                expertIn[slot * D + k] = x[i * D + k];
-            }
-            slot++;
-        }
-    }
-
-
-
 }
 
 // One thread per element: out[i] = GELU(in[i]):
@@ -134,6 +127,7 @@ CudaMoE::~CudaMoE() {
     cudaFree(dW2);
     cudaFree(dIndices);
     cudaFree(dWeights);
+    cudaFree(dCursor);
     cudaFree(dSlotToken);
     cudaFree(dExpertIn);
     cudaFree(dHidden);
@@ -159,6 +153,8 @@ void CudaMoE::setup(const MoEData& data) {
     CUDA_CHECK(cudaMalloc(&dW2, E * F * D * sizeof(uint16_t)));
     CUDA_CHECK(cudaMalloc(&dIndices, N * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dWeights, N * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&dCursor, E * sizeof(int32_t)))
+    CUDA_CHECK(cudaMalloc(&dCursor, E * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dSlotToken, slots * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dExpertIn, slots * D * sizeof(uint16_t)));
     CUDA_CHECK(cudaMalloc(&dHidden, slots * F * sizeof(float)));
@@ -184,9 +180,11 @@ void CudaMoE::forward() {
     CUDA_CHECK(cudaGetLastError());
 
     // 2. Dispatch into the [E, cap, D] buffer. Empty slots must read as -1 / zero rows.
+    CUDA_CHECK(cudaMemset(dCursor, 0, slots * sizeof(int32_t))); 
     CUDA_CHECK(cudaMemset(dSlotToken, 0xff, slots * sizeof(int32_t)));  // all bytes 0xff = -1
     CUDA_CHECK(cudaMemset(dExpertIn, 0, slots * D * sizeof(uint16_t)));
-    kernelDispatch<<<blocks(E), block>>>(N, D, E, cap, dIndices, asHalf(dX), dSlotToken,
+    CUDA_CHECK(cudaMemset(dCursor, 0, E * sizeof(int32_t)));  // every forward() starts with empty experts
+    kernelDispatch<<<blocks(N), block>>>(N, D, E, cap, dIndices, asHalf(dX), dCursor, dSlotToken,
                                          asHalf(dExpertIn));
     CUDA_CHECK(cudaGetLastError());
 
