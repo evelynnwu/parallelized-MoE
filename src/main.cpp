@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
 
     CudaMoE moe;
     moe.setup(data);
-    moe.forward();  // warmup; also the run that gets checked (every run is identical)
+    moe.forward();  // warmup
 
     const int iters = 10;
     auto start = std::chrono::steady_clock::now();
