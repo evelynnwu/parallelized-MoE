@@ -162,9 +162,28 @@ Kernel 2: write rows kernel
 */
 __global__ void write_rows_kernel(const int* topk_experts_sorted,
                                   const int* sorted_assign,
-                                  int num_assign, int top_k, int capacity)
+                                  int num_assign, int top_k, int capacity,
+                                  ExpertTable table,
+                                  int* token_to_row,
+                                  int* row_to_token)
 {
-    
+    int index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= num_assign) return; // num_assign = num_tokens * top_k, since we need to keep track of all (token, routed expert) pairs
+
+    int expert = topk_experts_sorted[index];
+    int token_expert_pair = sorted_assign[index]; // sorted assign has the (token, routed expert) pairs sorted by routed expert first, then by token
+    int token = token_expert_pair / top_k; // extracts the individual token
+
+    int rank_within_expert = index - table.sorted_offset[expert];
+
+    if (table.base[expert] + rank_within_expert >= capacity) {
+        token_to_row[token_expert_pair] = -1;
+    }
+    else {
+        int row = table.kept_offset[expert] + rank_within_expert;
+        token_to_row[token_expert_pair] = row;
+        row_to_token[row] = token;
+    }
 }
 
 /*
