@@ -133,7 +133,6 @@ struct ExpertTable {
 
 /**************************************************************/
 // Kernels begin here
-// 
 /**************************************************************/
 
 /*
@@ -159,7 +158,43 @@ __global__ void router_topk_kernel(const float* router_raw_output,
 }
 
 /*
-Kernel 2: swiGLU
+Kernel 2: write rows kernel
+*/
+__global__ void write_rows_kernel(const int* topk_experts_sorted,
+                                  const int* sorted_assign,
+                                  int num_assign, int top_k, int capacity)
+{
+    
+}
+
+/*
+Kernel 3: dispatch gather kernel 
+This basically uses the row_to_token mapping vector to map each token
+to the correct section of the tokens_by_expert buffer, which partitions
+the tokens by which expert they have been routed to.
+*/
+__global__ void dispatch_gather_kernel(const __half* x,
+                                       const int* row_to_token,
+                                       int num_kept, int hidden,
+                                       __half* tokens_by_expert)
+{
+    int row = blockIdx.x;
+    if (row >= num_kept) return;
+
+    int source_token = row_to_token[row]; // we get the token from the row_to_token mapping
+    int source_start = hidden * source_token; // where we need to start in the source array
+
+    int expert_start = hidden * row;
+    
+    for (int col = threadIdx.x; col < hidden; col += blockDim.x) {
+        tokens_by_expert[expert_start + col] = x[source_start + col];
+    }
+}
+
+/*
+Kernel 4: swiGLU
+This is basically the activation function that we are applying.
+It does swiglu(gate) * up for each element.
 */
 __global__ void swiglu_kernel(const __half* gate_up_output,
                               int rows, int ffn,
@@ -190,12 +225,32 @@ __global__ void swiglu_kernel(const __half* gate_up_output,
 
 
 /*
-Kernel 3: dispatch gather kernel
+Kernel 5: combine kernel
+This kernel constructs the final output of the expert FFN (basically
+it takes the post-swiglu matrix and applies the down projection)
 */
-__global__ void dispatch_gather_kernel(const __half* x,
-                                       const int* row_to_token,
-                                       int num_kept, int hidden,
-                                       __half* tokens_by_expert)
+__global__ void combine_kernel(const __half* down_output, 
+                               const int* token_to_row,
+                               const float* topk_weights,
+                               int num_tokens, int top_k, int hidden,
+                               __half* ffn_output)
 {
+    int index = blockIdx.x * blockDim.x + threadIdx.x;
+    int token = blockIdx.x;
     
+    long token_start = token * top_k; // starting position in the down_output and token_to_row vectors
+    long output_start = token * hidden; // starting position of this token's output in ffn_output
+
+    for (int col = threadIdx.x; col < hidden; col += blockDim.x) {
+        float sum = 0;
+        for (int i = 0; i < top_k; i++) {
+            int row = token_to_row[token_start + i];
+            if (token_to_row[token_start + i] == -1) continue;
+
+            sum += topk_weights[token_start + i] * __half2float(down_output[row * hidden + col]); // multiplying each ffn output with corresponding weight
+        }
+
+        ffn_output[output_start + col] = __float2half(sum);
+    }
 }
+
