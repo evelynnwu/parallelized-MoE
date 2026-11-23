@@ -143,10 +143,10 @@ A token is kept if `position < cap` (tokens 5, 6, 7 are dropped above).
 Positions must therefore follow token order, or a different set of tokens gets
 dropped and `check` fails for a non-bug reason. Options:
 
-1. **Atomic counter per expert.** Each thread takes the next free position for
-   its expert. Fast and simple, but the order is arbitrary. Correct output only
-   when nothing is dropped. Good first step: test on `data/nodrop` only.
-2. **Two-level counting (recommended, most 418-relevant).**
+1. **Atomic counter per expert (CHOSEN).** Each thread takes the next free
+   position for its expert. Fast and simple, but the order is arbitrary. Output
+   matches `y.bin` exactly only when nothing is dropped (`data/nodrop`).
+2. **Two-level counting (fallback if we later want determinism).**
    - Split tokens into chunks, one per thread block.
    - Each block counts its chunk per expert (a small per-block histogram, in
      shared memory).
@@ -160,6 +160,40 @@ dropped and `check` fails for a non-bug reason. Options:
    (CUB `DeviceRadixSort::SortPairs`). Tokens end up grouped by expert in index
    order; position = index in sorted order - `offsets[e]`. Least code, but the
    core algorithm is a library call. Fine as a correctness cross-check.
+
+**Decision: atomics (option 1).** Which tokens fill an over-full expert's
+`cap` slots is a capacity *policy*, not a correctness property: any policy that
+keeps at most `cap` tokens per expert is valid, and the number dropped (and so
+the timing) is the same. Consequences we accept:
+
+- **Checker must change for dropping cases.** `bin/moe` compares every row to
+  `y.bin`, which assumes the reference's "first `cap` by index" policy, so
+  `small`, `drop`, and `odd` would fail on a correct kernel. Replace the output
+  check with a policy-agnostic one:
+  - every *kept* token's row matches the reference computation for that token
+    (`y.bin` row if the reference also kept it; otherwise recompute that
+    token's expert output on the host, or dump an undropped reference with
+    C = E and use its row),
+  - every *dropped* token's row is all zero,
+  - each expert keeps exactly `min(count_e, cap)` tokens (read back counts),
+  - routing (`indices`, gate weights) is still checked exactly as now.
+  `data/nodrop` keeps the exact `y.bin` comparison.
+- **Nondeterministic output.** Atomic order changes run to run, so with drops
+  the set of dropped tokens (and `y`) can differ between runs on the same input.
+  Don't debug by diffing two runs' `y` when drops occur.
+- **Comparing DP / EP / TP to single-GPU.** Exact `y` equality only holds with
+  no drops. With drops, use the policy-agnostic checker on each strategy's
+  output instead of diffing outputs against each other.
+- **EP global cap.** Ranks still have to agree on how many slots each expert
+  has left; with atomics this can be first-come-first-served at the expert's
+  owner rank (after the token all-to-all) rather than an `MPI_Exscan` over
+  ranks.
+- **Report.** State the policy: "tokens beyond an expert's capacity are
+  dropped in arbitrary (atomic) order, unlike Switch Transformer's
+  first-by-position policy; drop counts are unaffected."
+
+If debugging EP without determinism becomes painful, switch to option 2; only
+the position step changes.
 
 #### Step 4: Scatter (copy rows)
 For each kept token: destination row = expert region start + position.
@@ -191,7 +225,9 @@ change together).
   two-level idea as step 3, one level up.
 
 ### Testing checklist
-1. `make check-all` passes (small, drop, nodrop, odd).
+1. `data/nodrop` passes the exact `y.bin` check; `small`, `drop`, `odd` pass the
+   policy-agnostic check (atomics drop arbitrary tokens, see Step 3). Run each
+   dropping case a few times: it should pass every time even though `y` varies.
 2. `make check-big` passes.
 3. Edge cases to have covered: an expert with zero tokens (`drop` case has
    several), every token on one expert (s large), N not a multiple of the block

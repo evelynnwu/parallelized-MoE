@@ -153,7 +153,6 @@ void CudaMoE::setup(const MoEData& data) {
     CUDA_CHECK(cudaMalloc(&dW2, E * F * D * sizeof(uint16_t)));
     CUDA_CHECK(cudaMalloc(&dIndices, N * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dWeights, N * sizeof(float)));
-    CUDA_CHECK(cudaMalloc(&dCursor, E * sizeof(int32_t)))
     CUDA_CHECK(cudaMalloc(&dCursor, E * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dSlotToken, slots * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dExpertIn, slots * D * sizeof(uint16_t)));
@@ -180,7 +179,6 @@ void CudaMoE::forward() {
     CUDA_CHECK(cudaGetLastError());
 
     // 2. Dispatch into the [E, cap, D] buffer. Empty slots must read as -1 / zero rows.
-    CUDA_CHECK(cudaMemset(dCursor, 0, slots * sizeof(int32_t))); 
     CUDA_CHECK(cudaMemset(dSlotToken, 0xff, slots * sizeof(int32_t)));  // all bytes 0xff = -1
     CUDA_CHECK(cudaMemset(dExpertIn, 0, slots * D * sizeof(uint16_t)));
     CUDA_CHECK(cudaMemset(dCursor, 0, E * sizeof(int32_t)));  // every forward() starts with empty experts
