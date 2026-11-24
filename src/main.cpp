@@ -1,23 +1,53 @@
 // Loads a data directory written by sequential_moe.py, runs the GPU forward
 // pass, and checks routing and output against the reference.
 //
-//   ./bin/moe data/small
+//   ./bin/moe -m [s|d|e|t] <data_dir>
 
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
+#include <unistd.h>
+#include <iostream>
+#include <cstdlib>
 
 #include "dataio.h"
 #include "moe.h"
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        fprintf(stderr, "usage: %s <data dir from sequential_moe.py>\n", argv[0]);
-        return 1;
+    char execution_mode = 's'; // can be either s, d, e, or t for single, data, expert, tensor parallelism
+    int opt;
+    while ((opt = getopt(argc, argv, "m:")) != -1) {
+        switch(opt) {
+        case 'm':
+            if (optarg[0] == '\0' || optarg[1] != '\0') {
+                std::cerr<< "The mode setting should be a single character\n";
+                exit(EXIT_FAILURE);
+            }
+            if (optarg[0] == 's' || optarg[0] == 'd' || optarg[0] == 'e' || optarg[0] == 't')
+                execution_mode = optarg[0];
+            else {
+                std::cerr<< "invalid mode setting passed on command line\n";
+                exit(EXIT_FAILURE);
+            }
+            break;
+        default:
+            std::cerr<< "Incorrect Command Line Usage\n";
+            exit(EXIT_FAILURE);
+        }
+    }
+    // temporary, until expert and tensor parallelism are implemented
+    if (execution_mode == 'e' || execution_mode == 't') {
+        std::cerr<< "Expert and Tensor parallelism not implemented yet\n";
+        exit(EXIT_FAILURE);
+    } 
+
+    if (optind != argc - 1) {
+        std::cerr<< "No data file was passed\n";
+        exit(EXIT_FAILURE);
     }
 
-    MoEData data = loadMoEData(argv[1]);
+    MoEData data = loadMoEData(argv[optind]);
     const MoEConfig& c = data.cfg;
     printf("N=%d d_model=%d d_ff=%d E=%d C=%.2f cap=%d\n", c.N, c.d_model, c.d_ff, c.E, c.C, c.cap);
 
