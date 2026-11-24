@@ -9,7 +9,7 @@ a lot of kernels from scratch, and likely in a suboptimal way)
 #include <cstdio>
 
 const int threads_per_block = 256;
-const int max_experts = 64;
+const int max_experts = 128;
 
 // inline helper functions
 inline int ceil_div(int a, int b) {
@@ -64,11 +64,10 @@ cublasStatus_t gemm_rowmajor(cublasHandle_t handle, cublasOperation_t transA, cu
 // Struct defining model weights. This gets stored in GPU global memory
 /**************************************************************/
 struct ModelWeights {
-    thrust::device_vector<__half> router1_weights;
-    thrust::device_vector<__half> router2_weights;
+    thrust::device_vector<__half> router_weights;
 
     // this vector is for if we want to manually route tokens to some experts more often
-    thrust::device_vector<float> manual_skew_bias;  
+    thrust::device_vector<float> router_bias;  
 
     // The gate, up, and down weights are just the weights of the expert FFNs. 
     // The gate and up projections expand the token representation into a
@@ -76,7 +75,6 @@ struct ModelWeights {
     // extracts candidate features, while the gate projection decides which features
     // should pass through. The down projection finally compresses the result back 
     // to the model's standard hidden size.
-    thrust::device_vector<__half> gate_up_weights;
     thrust::device_vector<__half> down_weights;
 
     // these variables define the [start, end) of which experts are stored on the current GPU
@@ -118,8 +116,7 @@ struct Workspace {
 
     // Expert FFN inputs and outputs
     thrust::device_vector<__half> tokens_by_expert; 
-    thrust::device_vector<__half> gate_up_output;
-    thrust::device_vector<__half> swiglu_output; 
+    thrust::device_vector<__half> ffn_hidden;
     thrust::device_vector<__half> down_output; 
 };
 
@@ -139,21 +136,64 @@ struct ExpertTable {
 Kernel 1: Router logic
 */
 __global__ void router_topk_kernel(const float* router_raw_output,
-                                   const __half* router2_weights,
-                                   const float* manual_skew_bias,
+                                   const float* router_bias,
                                    int num_tokens, int num_experts, int top_k,
-                                   float score_scale,
                                    int* topk_indices,
                                    float* topk_weights)
 {
-    int index = blockIdx.x * blockDim.x + threadIdx.x; // each thread has one token
-    if (index >= num_tokens) return; // each token already has a thread
+    int index = blockIdx.x * blockDim.x + threadIdx.x; // each thread has a token that it works on
+    if (index >= num_tokens) return;
 
-    float scores_scratch[max_experts];
-    int token_offset = index * num_experts;
+    // pointer to start of current token's logits
+    const float* logits = router_raw_output + index * num_experts; 
 
+    // local buffer to store the biased logits
+    float scores[max_experts];
+
+    // add the bias defined in the router bias vector
+    float max_val = -INFINITY;
+    for (int i = 0; i < num_experts; i++) { // iterating through logits for each exper for this token
+        float val = logits[i];
+        if (router_bias != nullptr) val += router_bias[i];
+
+        scores[i] = val;
+        if (val > max_val) {
+            max_val = val;
+        }
+    }
+
+    // compute the softmax to get a distribution across all experts
+    // where the probabilities sum up to 1
+    float sum = 0.0f;
     for (int i = 0; i < num_experts; i++) {
+        scores[i] = expf(scores[i] - max_val);
+        sum += scores[i];
+    }
 
+    float inv_sum = 1.0f / sum;
+    for (int i = 0; i < num_experts; i++) {
+        scores[i] = scores[i] * inv_sum;
+    }
+
+    // select the topk experts
+    int out_offset = index * top_k;
+
+    for (int k = 0; k < top_k; k++) {
+        float best_score = -1.0f;
+        int best_idx = -1;
+
+        for (int i = 0; i < num_experts; i++) {
+            if (scores[i] > best_score) {
+                best_score = scores[i];
+                best_idx = i;
+            }
+        }
+
+        topk_indices[out_offset + k] = best_idx;
+        topk_weights[out_offset + k] = best_score;
+        
+        // mask out the selected expert so you don't get it twice
+        scores[best_idx] = -1.0f;
     }
 }
 
@@ -211,34 +251,19 @@ __global__ void dispatch_gather_kernel(const __half* x,
 }
 
 /*
-Kernel 4: swiGLU
+Kernel 4: GELU
 This is basically the activation function that we are applying.
-It does swiglu(gate) * up for each element.
+It applies the GELU operation for each datapoint.
 */
-__global__ void swiglu_kernel(const __half* gate_up_output,
-                              int rows, int ffn,
-                              __half* swiglu_output)
+__global__ void gelu_kernel(__half* data, int count)
 {
     int index = blockIdx.x * blockDim.x + threadIdx.x;
-    int stride = blockDim.x * gridDim.x;
-    int element_count = rows * ffn;
+    const float one_by_sqrt2 = 0.7071067811865475f;
 
-    int i = index;
-    while (i < element_count) {
-        int row = i / ffn;
-        int col = i % ffn;
-        
-        int row_offset = 2 * row * ffn;
-
-        float gate_output = __half2float(gate_up_output[row_offset + col]);
-        float up_output = __half2float(gate_up_output[row_offset + ffn + col]);
-
-        // do SiLU(gate_output) * up_output
-        float silu_gate = gate_output / (1.0f + expf(-1 * gate_output));
-        float result = silu_gate * up_output;
-
-        swiglu_output[i] = __float2half(result);
-        i += stride;
+    if (index < count) {
+        float elem = __half2float(data[index]);
+        float elem_post_gelu = 0.5f * elem * (1.0f + erff(elem * one_by_sqrt2));
+        data[index] = __float2half(elem_post_gelu);
     }
 }
 
@@ -246,7 +271,7 @@ __global__ void swiglu_kernel(const __half* gate_up_output,
 /*
 Kernel 5: combine kernel
 This kernel constructs the final output of the expert FFN (basically
-it takes the post-swiglu matrix and applies the down projection)
+it takes each token's weighted sum of its expert outputs)
 */
 __global__ void combine_kernel(const __half* down_output, 
                                const int* token_to_row,
