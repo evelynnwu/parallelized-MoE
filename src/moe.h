@@ -35,7 +35,9 @@ private:
     uint16_t* dW1 = nullptr;         // [E, d_model, d_ff]  fp16
     uint16_t* dW2 = nullptr;         // [E, d_ff, d_model]  fp16
 
-    // Router output
+    // Router
+    float*   dXfloat = nullptr;      // [N, d_model]  fp32 copy of x, input to the router SGEMM
+    float*   dLogits = nullptr;      // [N, E]        x * Wg (no bias)
     int32_t* dIndices = nullptr;     // [N]  chosen expert
     float*   dWeights = nullptr;     // [N]  gate weight
 
