@@ -136,8 +136,28 @@ CudaMoE::~CudaMoE() {
     cudaFree(dY);
 }
 
-void CudaMoE::setup(const MoEData& data) {
+void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_num_tokens, int this_gpu_rank) {
+    int num_gpus = -1;
+    CUDA_CHECK(cudaGetDeviceCount(&num_gpus));
+    if (num_gpus <= 0) {
+        fprintf(stderr, "No CUDA devices found\n");
+        exit(1);
+    }
+    CUDA_CHECK(cudaSetDevice(this_gpu_rank % num_gpus));
+
+    if (this_gpu_first_token < 0 || this_gpu_num_tokens <= 0 ||
+        this_gpu_first_token + this_gpu_num_tokens > data.cfg.N) 
+    {
+        printf("incorrect token slicing: first_token=%d, num_tokens=%d, but N=%d\n",
+                this_gpu_first_token, this_gpu_num_tokens, data.cfg.N);
+        exit(1);
+    }
+
     cfg = data.cfg;
+    cfg.N = this_gpu_num_tokens;
+    if (this_gpu_num_tokens != data.cfg.N)
+        cfg.cap = (int)std::ceil((double)cfg.C * this_gpu_num_tokens / cfg.E);
+
     const size_t N = cfg.N, D = cfg.d_model, F = cfg.d_ff, E = cfg.E, slots = E * cfg.cap;
     if (cfg.E > MAX_E) {
         fprintf(stderr, "E=%d is larger than MAX_E=%d in moe.cu; raise MAX_E\n", cfg.E, MAX_E);
@@ -161,7 +181,7 @@ void CudaMoE::setup(const MoEData& data) {
     CUDA_CHECK(cudaMalloc(&dExpertOut, slots * D * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&dY, N * D * sizeof(float)));
 
-    CUDA_CHECK(cudaMemcpy(dX, data.x.data(), N * D * sizeof(uint16_t), cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(dX, data.x.data() + (size_t)this_gpu_first_token * D, N * D * sizeof(uint16_t), cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(dWg, data.Wg.data(), D * E * sizeof(float), cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(dB, data.b.data(), E * sizeof(float), cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(dW1, data.W1.data(), E * D * F * sizeof(uint16_t), cudaMemcpyHostToDevice));
