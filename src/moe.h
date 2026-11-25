@@ -14,7 +14,7 @@ public:
     ~CudaMoE();
 
     // cudaMalloc every buffer and copy inputs and weights to the GPU.
-    void setup(const MoEData& data);
+    void setup(const MoEData& data, int this_gpu_first_token, int this_gpu_num_tokens, int this_gpu_rank);
 
     // router -> dispatch -> expert FFNs -> combine. Returns once the GPU is done.
     void forward();
