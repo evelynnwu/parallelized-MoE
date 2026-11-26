@@ -115,13 +115,9 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
     const int cap = moe.cap();
     if (rank == 0) printf("EP: %d ranks, cap=%d per expert per sending rank\n", size, cap);
 
-    // Exchange sizes, in elements. Outbound, my dispatch buffer is in slot order
-    // (slot = e * cap + pos), so the rows for rank j's experts are one contiguous
-    // block of expertCounts[j] * cap rows. I receive count_expert * cap rows from
-    // every rank, stacked by sender. The return trip uses the same counts, swapped.
     std::vector<int> send_counts(size), send_displs(size), recv_counts(size), recv_displs(size);
     for (int r = 0; r < size; r++) {
-        send_counts[r] = expertCounts[r] * cap * D;
+        send_counts[r] = expertCounts[r] * cap * D; // how many elements (tokens * D) we are sending to rank r
         send_displs[r] = expertDispls[r] * cap * D;
         recv_counts[r] = count_expert * cap * D;
         recv_displs[r] = r * count_expert * cap * D;

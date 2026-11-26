@@ -272,12 +272,9 @@ void CudaMoE::expertCompute() {
     const size_t rows = numRecvSlots;
 
     // 3. Expert FFNs: GELU(in * W1[e]) * W2[e], on all cap rows of each expert
-    //    (empty slots are zero rows, wasted but harmless). The input is
-    //    numSrcBlocks blocks of LE experts each, so local expert el's rows from
-    //    block s start at row (s * LE + el) * cap. Without EP this is one block
-    //    of all E experts, i.e. slot e * cap.
+    // Each rank (numSrcBlocks) sends cap * LE tokens (padded for empty slots)
     const __half* in = asHalf(expertParallel ? dRecvIn : dExpertIn);
-    for (int s = 0; s < numSrcBlocks; s++)
+    for (int s = 0; s < numSrcBlocks; s++) // for each rank that we are receiving tokens from (For EP, its just the number of ranks)
         for (int el = 0; el < LE; el++) {
             const size_t row = ((size_t)s * LE + el) * cap;
             // gemmRowMajor(handle, M, N, K, type, A, B, C) computes C[MxN] = A[MxK] * B[KxN]
