@@ -121,6 +121,9 @@ static void gemmRowMajor(cublasHandle_t handle, int M, int N, int K, cudaDataTyp
 static const __half* asHalf(const uint16_t* p) { return reinterpret_cast<const __half*>(p); }
 static __half* asHalf(uint16_t* p) { return reinterpret_cast<__half*>(p); }
 
+static const int kBlock = 256;
+static unsigned blocks(size_t n) { return (unsigned)((n + kBlock - 1) / kBlock); }
+
 ////////////////////////////////////////////////////////////////////////////////
 // CudaMoE
 ////////////////////////////////////////////////////////////////////////////////
@@ -141,13 +144,16 @@ CudaMoE::~CudaMoE() {
     cudaFree(dCursor);
     cudaFree(dSlotToken);
     cudaFree(dExpertIn);
+    cudaFree(dRecvIn);
     cudaFree(dHidden);
     cudaFree(dHiddenAct);
     cudaFree(dExpertOut);
+    cudaFree(dRetOut);
     cudaFree(dY);
 }
 
-void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_num_tokens, int this_gpu_rank) {
+void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_num_tokens, int this_gpu_rank,
+                    int this_gpu_first_expert, int this_gpu_num_experts, int ep_ranks) {
     int num_gpus = -1;
     CUDA_CHECK(cudaGetDeviceCount(&num_gpus));
     if (num_gpus <= 0) {
@@ -157,7 +163,7 @@ void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_
     CUDA_CHECK(cudaSetDevice(this_gpu_rank % num_gpus));
 
     if (this_gpu_first_token < 0 || this_gpu_num_tokens <= 0 ||
-        this_gpu_first_token + this_gpu_num_tokens > data.cfg.N) 
+        this_gpu_first_token + this_gpu_num_tokens > data.cfg.N)
     {
         printf("incorrect token slicing: first_token=%d, num_tokens=%d, but N=%d\n",
                 this_gpu_first_token, this_gpu_num_tokens, data.cfg.N);
@@ -166,10 +172,29 @@ void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_
 
     cfg = data.cfg;
     cfg.N = this_gpu_num_tokens;
-    if (this_gpu_num_tokens != data.cfg.N)
+    if (ep_ranks > 0) {
+        // Every rank sends every other rank cap rows per expert, so all ranks
+        // must use the same cap: size it for the largest token slice.
+        const int max_tokens = (data.cfg.N + ep_ranks - 1) / ep_ranks;
+        cfg.cap = (int)std::ceil((double)cfg.C * max_tokens / cfg.E);
+    } else if (this_gpu_num_tokens != data.cfg.N) {
         cfg.cap = (int)std::ceil((double)cfg.C * this_gpu_num_tokens / cfg.E);
+    }
 
-    const size_t N = cfg.N, D = cfg.d_model, F = cfg.d_ff, E = cfg.E, slots = E * cfg.cap;
+    expertParallel = ep_ranks > 0;
+    numSrcBlocks = expertParallel ? ep_ranks : 1;
+    firstExpert = expertParallel ? this_gpu_first_expert : 0;
+    numLocalExperts = expertParallel ? this_gpu_num_experts : cfg.E;
+    if (firstExpert < 0 || numLocalExperts <= 0 || firstExpert + numLocalExperts > cfg.E) {
+        printf("incorrect expert slicing: first_expert=%d, num_experts=%d, but E=%d\n",
+               firstExpert, numLocalExperts, cfg.E);
+        exit(1);
+    }
+
+    const size_t N = cfg.N, D = cfg.d_model, F = cfg.d_ff, E = cfg.E, LE = numLocalExperts;
+    numSlots = E * cfg.cap;
+    numRecvSlots = (size_t)numSrcBlocks * LE * cfg.cap;
+    const size_t slots = numSlots, rows = numRecvSlots;
     if (cfg.E > MAX_E) {
         fprintf(stderr, "E=%d is larger than MAX_E=%d in moe.cu; raise MAX_E\n", cfg.E, MAX_E);
         exit(1);
@@ -182,69 +207,127 @@ void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_
     CUDA_CHECK(cudaMalloc(&dXfloat, N * D * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&dLogits, N * E * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&dB, E * sizeof(float)));
-    CUDA_CHECK(cudaMalloc(&dW1, E * D * F * sizeof(uint16_t)));
-    CUDA_CHECK(cudaMalloc(&dW2, E * F * D * sizeof(uint16_t)));
+    CUDA_CHECK(cudaMalloc(&dW1, LE * D * F * sizeof(uint16_t)));
+    CUDA_CHECK(cudaMalloc(&dW2, LE * F * D * sizeof(uint16_t)));
     CUDA_CHECK(cudaMalloc(&dIndices, N * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dWeights, N * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&dCursor, E * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dSlotToken, slots * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dExpertIn, slots * D * sizeof(uint16_t)));
-    CUDA_CHECK(cudaMalloc(&dHidden, slots * F * sizeof(float)));
-    CUDA_CHECK(cudaMalloc(&dHiddenAct, slots * F * sizeof(uint16_t)));
-    CUDA_CHECK(cudaMalloc(&dExpertOut, slots * D * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&dHidden, rows * F * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&dHiddenAct, rows * F * sizeof(uint16_t)));
+    CUDA_CHECK(cudaMalloc(&dExpertOut, rows * D * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&dY, N * D * sizeof(float)));
+    if (expertParallel) {
+        CUDA_CHECK(cudaMalloc(&dRecvIn, rows * D * sizeof(uint16_t)));
+        CUDA_CHECK(cudaMalloc(&dRetOut, slots * D * sizeof(float)));
+    }
 
+    // Weights: only this GPU's experts (all of them without EP).
+    const size_t w_first = (size_t)firstExpert * D * F;
     CUDA_CHECK(cudaMemcpy(dX, data.x.data() + (size_t)this_gpu_first_token * D, N * D * sizeof(uint16_t), cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(dWg, data.Wg.data(), D * E * sizeof(float), cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(dB, data.b.data(), E * sizeof(float), cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(dW1, data.W1.data(), E * D * F * sizeof(uint16_t), cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(dW2, data.W2.data(), E * F * D * sizeof(uint16_t), cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(dW1, data.W1.data() + w_first, LE * D * F * sizeof(uint16_t), cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(dW2, data.W2.data() + w_first, LE * F * D * sizeof(uint16_t), cudaMemcpyHostToDevice));
 
     // x never changes between forward() calls, so convert it to fp32 once here.
-    const int block = 256;
-    kernelHalfToFloat<<<(unsigned)((N * D + block - 1) / block), block>>>(N * D, asHalf(dX), dXfloat);
+    kernelHalfToFloat<<<blocks(N * D), kBlock>>>(N * D, asHalf(dX), dXfloat);
     CUDA_CHECK(cudaGetLastError());
 }
 
 void CudaMoE::forward() {
-    const int N = cfg.N, D = cfg.d_model, F = cfg.d_ff, E = cfg.E, cap = cfg.cap;
-    const size_t slots = (size_t)E * cap;
-    const int block = 256;
-    auto blocks = [&](size_t n) { return (unsigned)((n + block - 1) / block); };
+    route();
+    orderTokensByExpert();
+    expertCompute();
+    combine();
+}
+
+void CudaMoE::route() {
+    const int N = cfg.N, D = cfg.d_model, E = cfg.E;
 
     // 1. Router: rawLogits[N, E] = x * Wg on cuBLAS, then top-1 expert and gate
     //    weight per token.
     gemmRowMajor(cublas, N, E, D, CUDA_R_32F, dXfloat, dWg, dLogits);
-    kernelRouter<<<blocks(N), block>>>(N, E, dLogits, dB, dIndices, dWeights);
+    kernelRouter<<<blocks(N), kBlock>>>(N, E, dLogits, dB, dIndices, dWeights);
     CUDA_CHECK(cudaGetLastError());
+}
+
+void CudaMoE::orderTokensByExpert() {
+    const int N = cfg.N, D = cfg.d_model, E = cfg.E, cap = cfg.cap;
+    const size_t slots = numSlots;
 
     // 2. Dispatch into the [E, cap, D] buffer. Empty slots must read as -1 / zero rows.
     CUDA_CHECK(cudaMemset(dSlotToken, 0xff, slots * sizeof(int32_t)));  // all bytes 0xff = -1
     CUDA_CHECK(cudaMemset(dExpertIn, 0, slots * D * sizeof(uint16_t)));
     CUDA_CHECK(cudaMemset(dCursor, 0, E * sizeof(int32_t)));  // every forward() starts with empty experts
-    kernelDispatch<<<blocks(N), block>>>(N, D, E, cap, dIndices, asHalf(dX), dCursor, dSlotToken,
-                                         asHalf(dExpertIn));
+    kernelDispatch<<<blocks(N), kBlock>>>(N, D, E, cap, dIndices, asHalf(dX), dCursor, dSlotToken,
+                                          asHalf(dExpertIn));
     CUDA_CHECK(cudaGetLastError());
+    CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+void CudaMoE::expertCompute() {
+    const int D = cfg.d_model, F = cfg.d_ff, cap = cfg.cap, LE = numLocalExperts;
+    const size_t rows = numRecvSlots;
 
     // 3. Expert FFNs: GELU(in * W1[e]) * W2[e], on all cap rows of each expert
-    //    (empty slots are zero rows, wasted but harmless).
-    for (int e = 0; e < E; e++)
-        // gemmRowMajor(handle, M, N, K, type, A, B, C) computes C[MxN] = A[MxK] * B[KxN]
-        gemmRowMajor(cublas, cap, F, D, CUDA_R_16F, asHalf(dExpertIn) + (size_t)e * cap * D,
-                     asHalf(dW1) + (size_t)e * D * F, dHidden + (size_t)e * cap * F);
-    kernelGelu<<<blocks(slots * F), block>>>(slots * F, dHidden, asHalf(dHiddenAct));
+    //    (empty slots are zero rows, wasted but harmless). The input is
+    //    numSrcBlocks blocks of LE experts each, so local expert el's rows from
+    //    block s start at row (s * LE + el) * cap. Without EP this is one block
+    //    of all E experts, i.e. slot e * cap.
+    const __half* in = asHalf(expertParallel ? dRecvIn : dExpertIn);
+    for (int s = 0; s < numSrcBlocks; s++)
+        for (int el = 0; el < LE; el++) {
+            const size_t row = ((size_t)s * LE + el) * cap;
+            // gemmRowMajor(handle, M, N, K, type, A, B, C) computes C[MxN] = A[MxK] * B[KxN]
+            gemmRowMajor(cublas, cap, F, D, CUDA_R_16F, in + row * D,
+                         asHalf(dW1) + (size_t)el * D * F, dHidden + row * F);
+        }
+    kernelGelu<<<blocks(rows * F), kBlock>>>(rows * F, dHidden, asHalf(dHiddenAct));
     CUDA_CHECK(cudaGetLastError());
-    for (int e = 0; e < E; e++)
-        gemmRowMajor(cublas, cap, D, F, CUDA_R_16F, asHalf(dHiddenAct) + (size_t)e * cap * F,
-                     asHalf(dW2) + (size_t)e * F * D, dExpertOut + (size_t)e * cap * D);
+    for (int s = 0; s < numSrcBlocks; s++)
+        for (int el = 0; el < LE; el++) {
+            const size_t row = ((size_t)s * LE + el) * cap;
+            gemmRowMajor(cublas, cap, D, F, CUDA_R_16F, asHalf(dHiddenAct) + row * F,
+                         asHalf(dW2) + (size_t)el * F * D, dExpertOut + row * D);
+        }
 
-    // 4. Combine back into token order, scaled by the gate weight.
+    CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+void CudaMoE::combine() {
+    const int N = cfg.N, D = cfg.d_model;
+    const size_t slots = numSlots;
+
+    // 4. Combine back into token order, scaled by the gate weight. Under EP the
+    //    rows came back from the expert ranks into dRetOut, in slot order.
+    const float* out = expertParallel ? dRetOut : dExpertOut;
     CUDA_CHECK(cudaMemset(dY, 0, (size_t)N * D * sizeof(float)));
-    kernelCombine<<<blocks(slots * D), block>>>((int)slots, D, dSlotToken, dWeights,
-                                                dExpertOut, dY);
+    kernelCombine<<<blocks(slots * D), kBlock>>>((int)slots, D, dSlotToken, dWeights, out, dY);
     CUDA_CHECK(cudaGetLastError());
 
     CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+void CudaMoE::getExpertIn(uint16_t* x) {
+    CUDA_CHECK(cudaMemcpy(x, dExpertIn, numSlots * cfg.d_model * sizeof(uint16_t),
+                          cudaMemcpyDeviceToHost));
+}
+
+void CudaMoE::setRecvIn(const uint16_t* x) {
+    CUDA_CHECK(cudaMemcpy(dRecvIn, x, numRecvSlots * cfg.d_model * sizeof(uint16_t),
+                          cudaMemcpyHostToDevice));
+}
+
+void CudaMoE::getExpertOut(float* y) {
+    CUDA_CHECK(cudaMemcpy(y, dExpertOut, numRecvSlots * cfg.d_model * sizeof(float),
+                          cudaMemcpyDeviceToHost));
+}
+
+void CudaMoE::setReturnedOut(const float* y) {
+    CUDA_CHECK(cudaMemcpy(dRetOut, y, numSlots * cfg.d_model * sizeof(float),
+                          cudaMemcpyHostToDevice));
 }
 
 void CudaMoE::getRouting(int32_t* indices, float* weights) {

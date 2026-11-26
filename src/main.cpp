@@ -52,6 +52,173 @@ static bool results_checker_helper(const Results& moe_results, const MoEData& da
     return ok;
 }
 
+// Gathers a stage time (seconds over iters) to rank 0, prints ms per forward per rank.
+static void print_per_rank(const char* name, double t, int iters, int rank, int size) {
+    const double ms = t * 1e3 / iters;
+    std::vector<double> all(size);
+    MPI_Gather(&ms, 1, MPI_DOUBLE, all.data(), 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    if (rank == 0) {
+        printf("%-9s (ms):", name);
+        for (int r = 0; r < size; r++) printf(" r%d=%.3f", r, all[r]);
+        printf("\n");
+    }
+}
+
+static Results expert_execution_mode_helper(const MoEData& data, int rank, int size) {
+    const MoEConfig& c = data.cfg;
+    const int N = c.N, D = c.d_model, E = c.E;
+    
+    // Step 1: get the node-local rank
+    MPI_Comm node_comm;
+    MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, rank,
+                        MPI_INFO_NULL, &node_comm);
+    int local_rank;
+    MPI_Comm_rank(node_comm, &local_rank);
+    MPI_Comm_free(&node_comm);
+
+    // Step 2: split up the tokens in order, first chunk goes to first gpu, etc.
+    if (N < size) {
+        if (rank == 0) fprintf(stderr, "There are fewer input tokens than GPUs!\n");
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
+    if (E < size) {
+        if (rank == 0) fprintf(stderr, "There are fewer experts than GPUs!\n");
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
+    std::vector<int> counts(size), displs(size), y_counts(size), y_displs(size);
+    const int base = N / size;
+    const int rem = N % size;
+    // Split experts evenly among GPUs
+    std::vector<int> expertCounts(size), expertDispls(size);
+    const int expertsPerRank = E / size;
+    const int remExperts = E % size;
+    int offset = 0;
+    int expertOffset = 0;
+    for (int r = 0; r < size; r++) {
+        counts[r] = base + (r < rem ? 1 : 0);
+        displs[r] = offset;
+        y_counts[r] = counts[r] * D;
+        y_displs[r] = displs[r] * D;
+        expertCounts[r] = expertsPerRank + (r < remExperts ? 1 : 0);
+        expertDispls[r] = expertOffset;
+        offset += counts[r];
+        expertOffset += expertCounts[r];
+    }
+    const int my_first = displs[rank];
+    const int my_count = counts[rank];
+    const int first_expert = expertDispls[rank];
+    const int count_expert = expertCounts[rank];
+
+    // Step 3: setting up on this rank's GPU, slice of inputs, and slice of experts
+    CudaMoE moe;
+    moe.setup(data, my_first, my_count, local_rank, first_expert, count_expert, size);
+    const int cap = moe.cap();
+    if (rank == 0) printf("EP: %d ranks, cap=%d per expert per sending rank\n", size, cap);
+
+    // Exchange sizes, in elements. Outbound, my dispatch buffer is in slot order
+    // (slot = e * cap + pos), so the rows for rank j's experts are one contiguous
+    // block of expertCounts[j] * cap rows. I receive count_expert * cap rows from
+    // every rank, stacked by sender. The return trip uses the same counts, swapped.
+    std::vector<int> send_counts(size), send_displs(size), recv_counts(size), recv_displs(size);
+    for (int r = 0; r < size; r++) {
+        send_counts[r] = expertCounts[r] * cap * D;
+        send_displs[r] = expertDispls[r] * cap * D;
+        recv_counts[r] = count_expert * cap * D;
+        recv_displs[r] = r * count_expert * cap * D;
+    }
+
+    // Host staging buffers: GHC's OpenMPI may not accept GPU pointers.
+    std::vector<uint16_t> send_in(moe.sendSlots() * D), recv_in(moe.recvSlots() * D);
+    std::vector<float> send_out(moe.recvSlots() * D), recv_out(moe.sendSlots() * D);
+
+    // Per-stage seconds, summed over timed iterations. Each stage ends with a
+    // sync or blocking call, so CPU timers cover the GPU work.
+    double t_dispatch = 0, t_comm_out = 0, t_experts = 0, t_comm_back = 0, t_combine = 0;
+
+    auto forward_ep = [&]() {
+        double t0 = MPI_Wtime();
+        moe.route();
+        moe.orderTokensByExpert();
+        t_dispatch += MPI_Wtime() - t0;
+
+        // tokens out to the ranks that own their experts
+        t0 = MPI_Wtime();
+        moe.getExpertIn(send_in.data());
+        MPI_Alltoallv(send_in.data(), send_counts.data(), send_displs.data(), MPI_UINT16_T,
+                      recv_in.data(), recv_counts.data(), recv_displs.data(), MPI_UINT16_T,
+                      MPI_COMM_WORLD);
+        moe.setRecvIn(recv_in.data());
+        t_comm_out += MPI_Wtime() - t0;
+
+        t0 = MPI_Wtime();
+        moe.expertCompute();
+        t_experts += MPI_Wtime() - t0;
+
+        // results back to the ranks that own the tokens, landing in the original slots
+        t0 = MPI_Wtime();
+        moe.getExpertOut(send_out.data());
+        MPI_Alltoallv(send_out.data(), recv_counts.data(), recv_displs.data(), MPI_FLOAT,
+                      recv_out.data(), send_counts.data(), send_displs.data(), MPI_FLOAT,
+                      MPI_COMM_WORLD);
+        moe.setReturnedOut(recv_out.data());
+        t_comm_back += MPI_Wtime() - t0;
+
+        t0 = MPI_Wtime();
+        moe.combine();
+        t_combine += MPI_Wtime() - t0;
+    };
+    forward_ep();  // warmup
+    t_dispatch = t_comm_out = t_experts = t_comm_back = t_combine = 0;  // drop warmup
+
+    // Step 4: Timing across multiple iterations
+    const int iters = 10;
+    MPI_Barrier(MPI_COMM_WORLD);
+    auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < iters; i++) forward_ep();
+    double my_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    my_ms = my_ms / iters;
+
+    double max_ms = 0;
+    double min_ms = 0;
+    MPI_Reduce(&my_ms, &max_ms, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    MPI_Reduce(&my_ms, &min_ms, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD);
+    if (rank == 0) printf("forward pass: %.3f ms slowest rank, %.3f ms fastest rank\n", max_ms, min_ms);
+
+    // Per rank, ms per forward. comm includes waiting for the slowest rank.
+    print_per_rank("dispatch",  t_dispatch,  iters, rank, size);
+    print_per_rank("comm_out",  t_comm_out,  iters, rank, size);
+    print_per_rank("experts",   t_experts,   iters, rank, size);
+    print_per_rank("comm_back", t_comm_back, iters, rank, size);
+    print_per_rank("combine",   t_combine,   iters, rank, size);
+
+    // Step 5: Results for this rank
+    std::vector<int32_t> local_indices(my_count);
+    std::vector<float> local_weights(my_count);
+    std::vector<float> local_y((size_t)my_count * D);
+    moe.getRouting(local_indices.data(), local_weights.data());
+    moe.getOutput(local_y.data());
+
+    // Step 6: Perform the gather and accumulate results from each rank into rank 0
+    Results moe_results;
+    if (rank == 0) {
+        moe_results.indices.resize(N);
+        moe_results.weights.resize(N);
+        moe_results.y.resize((size_t)N * D);
+    }
+    MPI_Gatherv(local_indices.data(), my_count, MPI_INT32_T,
+                moe_results.indices.data(), counts.data(), displs.data(), 
+                MPI_INT32_T, 0, MPI_COMM_WORLD);
+    MPI_Gatherv(local_weights.data(), my_count, MPI_FLOAT,
+                moe_results.weights.data(), counts.data(), displs.data(),
+                MPI_FLOAT, 0, MPI_COMM_WORLD);
+    MPI_Gatherv(local_y.data(), my_count * D, MPI_FLOAT,
+                moe_results.y.data(), y_counts.data(), y_displs.data(),
+                MPI_FLOAT, 0, MPI_COMM_WORLD);
+    
+    moe_results.forward_time = max_ms;
+    return moe_results;
+}
+
 static Results data_execution_mode_helper(const MoEData& data, int rank, int size) {
     const MoEConfig& c = data.cfg;
     const int N = c.N, D = c.d_model;
@@ -197,8 +364,8 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
-    // temporary, until expert and tensor parallelism are implemented
-    if (execution_mode == 'e' || execution_mode == 't') {
+    // temporary, until tensor parallelism is implemented
+    if (execution_mode == 't') {
         if (rank == 0) {
             std::cerr<< "Expert and Tensor parallelism not implemented yet\n";
         }
@@ -246,7 +413,16 @@ int main(int argc, char** argv) {
     }   
 
     if (execution_mode == 'e') {
-        // to be implemented
+        Results moe_results = expert_execution_mode_helper(data, rank, size);
+        bool checker_result;
+        int checker_int;
+        if (rank == 0) {
+            checker_result = results_checker_helper(moe_results, data);
+            checker_int = (checker_result) ? 1 : 0;
+        }
+        MPI_Bcast(&checker_int, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        MPI_Finalize();
+        return (checker_int == 1) ? 0 : 1;
     }
 
     if (execution_mode == 't') {

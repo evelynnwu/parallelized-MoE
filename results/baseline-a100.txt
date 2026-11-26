@@ -1,0 +1,14 @@
+name, memory.total [MiB]
+NVIDIA A100-SXM4-40GB, 40960 MiB
+== new
+N=4096 d_model=1024 d_ff=4096 E=128 C=1.25 cap=40
+forward: 70.713 ms (avg of 10)
+routing: 0/4096 tokens routed differently, max gate weight err 1.01e-06
+output: max abs err 1.75e-04, 0/4194304 entries outside tolerance
+PASS
+== old
+N=4096 d_model=1024 d_ff=4096 E=128 C=1.25 cap=40
+forward: 70.710 ms (avg of 10)
+routing: 0/4096 tokens routed differently, max gate weight err 1.01e-06
+output: max abs err 1.75e-04, 0/4194304 entries outside tolerance
+PASS
