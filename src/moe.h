@@ -42,6 +42,12 @@ public:
     size_t sendSlots() const { return numSlots; }
     size_t recvSlots() const { return numRecvSlots; }
 
+    // EP exchange straight from GPU memory (CUDA-aware MPI, e.g. Delta).
+    void* expertInBuf()  { return dExpertIn; }   // send out
+    void* recvInBuf()    { return dRecvIn; }     // receive out
+    void* expertOutBuf() { return dExpertOut; }  // send back
+    void* retOutBuf()    { return dRetOut; }     // receive back
+
     // Copy results back for checking. indices/weights are [N], y is [N, d_model].
     void getRouting(int32_t* indices, float* weights);
     void getOutput(float* y);

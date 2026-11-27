@@ -1,7 +1,7 @@
 // Loads a data directory written by sequential_moe.py, runs the GPU forward
 // pass, and checks routing and output against the reference.
 //
-//   ./bin/moe -m [s|d|e|t] <data_dir>
+//   ./bin/moe -m [s|d|e|t] [-H] <data_dir>    (-H: EP through host memory, for GHC)
 
 #include <chrono>
 #include <cmath>
@@ -64,7 +64,7 @@ static void print_per_rank(const char* name, double t, int iters, int rank, int 
     }
 }
 
-static Results expert_execution_mode_helper(const MoEData& data, int rank, int size) {
+static Results expert_execution_mode_helper(const MoEData& data, int rank, int size, bool usingGHC) {
     const MoEConfig& c = data.cfg;
     const int N = c.N, D = c.d_model, E = c.E;
     
@@ -113,7 +113,8 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
     CudaMoE moe;
     moe.setup(data, my_first, my_count, local_rank, first_expert, count_expert, size);
     const int cap = moe.cap();
-    if (rank == 0) printf("EP: %d ranks, cap=%d per expert per sending rank\n", size, cap);
+    if (rank == 0) printf("EP: %d ranks, cap=%d per expert per sending rank, %s\n", size, cap,
+                          usingGHC ? "host staging" : "GPU buffers");
 
     std::vector<int> send_counts(size), send_displs(size), recv_counts(size), recv_displs(size);
     for (int r = 0; r < size; r++) {
@@ -123,9 +124,20 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
         recv_displs[r] = r * count_expert * cap * D;
     }
 
-    // Host staging buffers: GHC's OpenMPI may not accept GPU pointers.
-    std::vector<uint16_t> send_in(moe.sendSlots() * D), recv_in(moe.recvSlots() * D);
-    std::vector<float> send_out(moe.recvSlots() * D), recv_out(moe.sendSlots() * D);
+    // -H: stage through host memory, for MPI that isn't CUDA-aware (GHC).
+    // Otherwise MPI reads and writes the GPU buffers directly.
+    std::vector<uint16_t> send_in, recv_in;
+    std::vector<float> send_out, recv_out;
+    if (usingGHC) {
+        send_in.resize(moe.sendSlots() * D);
+        recv_in.resize(moe.recvSlots() * D);
+        send_out.resize(moe.recvSlots() * D);
+        recv_out.resize(moe.sendSlots() * D);
+    }
+    void* out_send = usingGHC ? (void*)send_in.data()  : moe.expertInBuf();
+    void* out_recv = usingGHC ? (void*)recv_in.data()  : moe.recvInBuf();
+    void* back_send = usingGHC ? (void*)send_out.data() : moe.expertOutBuf();
+    void* back_recv = usingGHC ? (void*)recv_out.data() : moe.retOutBuf();
 
     // Per-stage seconds, summed over timed iterations. Each stage ends with a
     // sync or blocking call, so CPU timers cover the GPU work.
@@ -139,11 +151,11 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
 
         // tokens out to the ranks that own their experts
         t0 = MPI_Wtime();
-        moe.getExpertIn(send_in.data());
-        MPI_Alltoallv(send_in.data(), send_counts.data(), send_displs.data(), MPI_UINT16_T,
-                      recv_in.data(), recv_counts.data(), recv_displs.data(), MPI_UINT16_T,
+        if (usingGHC) moe.getExpertIn(send_in.data());
+        MPI_Alltoallv(out_send, send_counts.data(), send_displs.data(), MPI_UINT16_T,
+                      out_recv, recv_counts.data(), recv_displs.data(), MPI_UINT16_T,
                       MPI_COMM_WORLD);
-        moe.setRecvIn(recv_in.data());
+        if (usingGHC) moe.setRecvIn(recv_in.data());
         t_comm_out += MPI_Wtime() - t0;
 
         t0 = MPI_Wtime();
@@ -152,11 +164,11 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
 
         // results back to the ranks that own the tokens, landing in the original slots
         t0 = MPI_Wtime();
-        moe.getExpertOut(send_out.data());
-        MPI_Alltoallv(send_out.data(), recv_counts.data(), recv_displs.data(), MPI_FLOAT,
-                      recv_out.data(), send_counts.data(), send_displs.data(), MPI_FLOAT,
+        if (usingGHC) moe.getExpertOut(send_out.data());
+        MPI_Alltoallv(back_send, recv_counts.data(), recv_displs.data(), MPI_FLOAT,
+                      back_recv, send_counts.data(), send_displs.data(), MPI_FLOAT,
                       MPI_COMM_WORLD);
-        moe.setReturnedOut(recv_out.data());
+        if (usingGHC) moe.setReturnedOut(recv_out.data());
         t_comm_back += MPI_Wtime() - t0;
 
         t0 = MPI_Wtime();
@@ -331,8 +343,9 @@ int main(int argc, char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 
     char execution_mode = 's'; // can be either s, d, e, or t for single, data, expert, tensor parallelism
+    bool usingGHC = false; // -H: EP copies through host memory (MPI not CUDA-aware)
     int opt;
-    while ((opt = getopt(argc, argv, "m:")) != -1) {
+    while ((opt = getopt(argc, argv, "m:H")) != -1) {
         switch(opt) {
         case 'm':
             if (optarg[0] == '\0' || optarg[1] != '\0') {
@@ -351,6 +364,9 @@ int main(int argc, char** argv) {
                 MPI_Finalize();
                 return 1;
             }
+            break;
+        case 'H':
+            usingGHC = true;
             break;
         default:
             if (rank == 0) {
@@ -409,7 +425,7 @@ int main(int argc, char** argv) {
     }   
 
     if (execution_mode == 'e') {
-        Results moe_results = expert_execution_mode_helper(data, rank, size);
+        Results moe_results = expert_execution_mode_helper(data, rank, size, usingGHC);
         bool checker_result;
         int checker_int;
         if (rank == 0) {
