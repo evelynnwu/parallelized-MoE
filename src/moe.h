@@ -27,26 +27,26 @@ public:
 
     // The stages of forward().
     void route();                // dIndices, dWeights
-    void orderTokensByExpert();  // dExpertIn, dSlotToken
-    void expertCompute();        // dExpertIn (or dRecvIn under EP) -> dExpertOut
-    void combine();              // dExpertOut (or dRetOut under EP) -> dY
+    void orderTokensByExpert();  // dTokensByExpert, dSlotToken
+    void expertCompute();        // dTokensByExpert (or dRecvTokens under EP) -> dExpertOut
+    void combine();              // dExpertOut (or dRecvResults under EP) -> dY
 
     // EP exchange through the host (works with MPI that is not CUDA-aware).
     // Send side is [E * cap, d_model] in slot order, so the rows for rank j are
     // one contiguous block. Receive side is [P][local experts][cap, d_model].
-    void getExpertIn(uint16_t* x);       // dExpertIn -> host, sendSlots() rows
-    void setRecvIn(const uint16_t* x);   // host -> dRecvIn,   recvSlots() rows
-    void getExpertOut(float* y);         // dExpertOut -> host, recvSlots() rows
-    void setReturnedOut(const float* y); // host -> dRetOut,   sendSlots() rows
+    void getSendTokens(uint16_t* x);        // dTokensByExpert -> host, sendSlots() rows
+    void setRecvTokens(const uint16_t* x);  // host -> dRecvTokens,  recvSlots() rows
+    void getSendResults(float* y);          // dExpertOut -> host,   recvSlots() rows
+    void setRecvResults(const float* y);    // host -> dRecvResults, sendSlots() rows
     int cap() const { return cfg.cap; }
     size_t sendSlots() const { return numSlots; }
     size_t recvSlots() const { return numRecvSlots; }
 
     // EP exchange straight from GPU memory (CUDA-aware MPI, e.g. Delta).
-    void* expertInBuf()  { return dExpertIn; }   // send out
-    void* recvInBuf()    { return dRecvIn; }     // receive out
-    void* expertOutBuf() { return dExpertOut; }  // send back
-    void* retOutBuf()    { return dRetOut; }     // receive back
+    void* sendTokensBuf()  { return dTokensByExpert; }  // my tokens, out to expert ranks
+    void* recvTokensBuf()  { return dRecvTokens; }   // tokens for my experts
+    void* sendResultsBuf() { return dExpertOut; }    // my experts' results, back to token ranks
+    void* recvResultsBuf() { return dRecvResults; }  // results for my tokens
 
     // Copy results back for checking. indices/weights are [N], y is [N, d_model].
     void getRouting(int32_t* indices, float* weights);
@@ -82,14 +82,14 @@ private:
     // Dispatch, fixed-capacity layout: slot = e * cap + (position within expert e)
     int32_t*  dCursor = nullptr;     // [E]                 next free position per expert; after dispatch, tokens routed to e
     int32_t*  dSlotToken = nullptr;  // [E * cap]           token in each slot, -1 if empty
-    uint16_t* dExpertIn = nullptr;   // [E * cap, d_model]  fp16, zero rows for empty slots
+    uint16_t* dTokensByExpert = nullptr;  // [E * cap, d_model]  fp16, zero rows for empty slots
 
     // Expert FFNs, numRecvSlots rows (= E * cap without EP)
-    uint16_t* dRecvIn = nullptr;     // [recv slots, d_model]  fp16, EP only: rows other ranks sent here
-    float*    dHidden = nullptr;     // [recv slots, d_ff]     x * W1, fp32
-    uint16_t* dHiddenAct = nullptr;  // [recv slots, d_ff]     GELU(hidden), fp16 input to W2
-    float*    dExpertOut = nullptr;  // [recv slots, d_model]  fp32
-    float*    dRetOut = nullptr;     // [E * cap, d_model]     fp32, EP only: my tokens' rows, sent back
+    uint16_t* dRecvTokens = nullptr;   // [recv slots, d_model]  fp16, EP only: rows other ranks sent here
+    float*    dHidden = nullptr;       // [recv slots, d_ff]     x * W1, fp32
+    uint16_t* dHiddenAct = nullptr;    // [recv slots, d_ff]     GELU(hidden), fp16 input to W2
+    float*    dExpertOut = nullptr;    // [recv slots, d_model]  fp32
+    float*    dRecvResults = nullptr;  // [E * cap, d_model]     fp32, EP only: my tokens' rows, sent back
 
     float* dY = nullptr;             // [N, d_model]        fp32
 };

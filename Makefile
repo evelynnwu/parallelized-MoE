@@ -80,7 +80,7 @@ $(BINDIR)/hello_cuda: sanity/hello_cuda.cu sanity/common.h | $(BINDIR)
 	$(NVCC) $(NVCCFLAGS) $< -o $@
 
 $(BINDIR)/cublas_test: sanity/cublas_test.cu sanity/common.h | $(BINDIR)
-	$(NVCC) $(NVCCFLAGS) $< -o $@ -lcublas
+	$(NVCC) $(NVCCFLAGS) $< -o $@ $(if $(MATH_LIBS),-L$(MATH_LIBS) -Xlinker -rpath=$(MATH_LIBS)) -lcublas
 
 # MPI + CUDA: compile each side with its own compiler, link with mpicxx.
 # The MoE build will follow exactly this pattern.

@@ -143,12 +143,12 @@ CudaMoE::~CudaMoE() {
     cudaFree(dWeights);
     cudaFree(dCursor);
     cudaFree(dSlotToken);
-    cudaFree(dExpertIn);
-    cudaFree(dRecvIn);
+    cudaFree(dTokensByExpert);
+    cudaFree(dRecvTokens);
     cudaFree(dHidden);
     cudaFree(dHiddenAct);
     cudaFree(dExpertOut);
-    cudaFree(dRetOut);
+    cudaFree(dRecvResults);
     cudaFree(dY);
 }
 
@@ -213,14 +213,14 @@ void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_
     CUDA_CHECK(cudaMalloc(&dWeights, N * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&dCursor, E * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dSlotToken, slots * sizeof(int32_t)));
-    CUDA_CHECK(cudaMalloc(&dExpertIn, slots * D * sizeof(uint16_t)));
+    CUDA_CHECK(cudaMalloc(&dTokensByExpert, slots * D * sizeof(uint16_t)));
     CUDA_CHECK(cudaMalloc(&dHidden, rows * F * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&dHiddenAct, rows * F * sizeof(uint16_t)));
     CUDA_CHECK(cudaMalloc(&dExpertOut, rows * D * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&dY, N * D * sizeof(float)));
     if (expertParallel) {
-        CUDA_CHECK(cudaMalloc(&dRecvIn, rows * D * sizeof(uint16_t)));
-        CUDA_CHECK(cudaMalloc(&dRetOut, slots * D * sizeof(float)));
+        CUDA_CHECK(cudaMalloc(&dRecvTokens, rows * D * sizeof(uint16_t)));
+        CUDA_CHECK(cudaMalloc(&dRecvResults, slots * D * sizeof(float)));
     }
 
     // Weights: only this GPU's experts (all of them without EP).
@@ -259,10 +259,10 @@ void CudaMoE::orderTokensByExpert() {
 
     // 2. Dispatch into the [E, cap, D] buffer. Empty slots must read as -1 / zero rows.
     CUDA_CHECK(cudaMemset(dSlotToken, 0xff, slots * sizeof(int32_t)));  // all bytes 0xff = -1
-    CUDA_CHECK(cudaMemset(dExpertIn, 0, slots * D * sizeof(uint16_t)));
+    CUDA_CHECK(cudaMemset(dTokensByExpert, 0, slots * D * sizeof(uint16_t)));
     CUDA_CHECK(cudaMemset(dCursor, 0, E * sizeof(int32_t)));  // every forward() starts with empty experts
     kernelDispatch<<<blocks(N), kBlock>>>(N, D, E, cap, dIndices, asHalf(dX), dCursor, dSlotToken,
-                                          asHalf(dExpertIn));
+                                          asHalf(dTokensByExpert));
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaDeviceSynchronize());
 }
@@ -273,23 +273,24 @@ void CudaMoE::expertCompute() {
 
     // 3. Expert FFNs: GELU(in * W1[e]) * W2[e], on all cap rows of each expert
     // Each rank (numSrcBlocks) sends cap * LE tokens (padded for empty slots)
-    const __half* in = asHalf(expertParallel ? dRecvIn : dExpertIn);
-    for (int s = 0; s < numSrcBlocks; s++) // for each rank that we are receiving tokens from (For EP, its just the number of ranks)
-        for (int el = 0; el < LE; el++) {
-            const size_t row = ((size_t)s * LE + el) * cap;
+    const __half* in = asHalf(expertParallel ? dRecvTokens : dTokensByExpert);
+    for (int el = 0; el < LE; el++) {// for each of the local experts on this GPU
+       for (int s = 0; s < numSrcBlocks; s++)  { // for each rank that we are receiving tokens from (For EP, its just the number of ranks)
+            const size_t row = ((size_t)s * LE + el) * cap; 
             // gemmRowMajor(handle, M, N, K, type, A, B, C) computes C[MxN] = A[MxK] * B[KxN]
             gemmRowMajor(cublas, cap, F, D, CUDA_R_16F, in + row * D,
-                         asHalf(dW1) + (size_t)el * D * F, dHidden + row * F);
+                         asHalf(dW1) + (size_t)el * D * F, dHidden + row * F); // finds the weights of the relevant local expert (all local experts' weights are stored in offsets of dW)
         }
+    }
     kernelGelu<<<blocks(rows * F), kBlock>>>(rows * F, dHidden, asHalf(dHiddenAct));
     CUDA_CHECK(cudaGetLastError());
-    for (int s = 0; s < numSrcBlocks; s++)
-        for (int el = 0; el < LE; el++) {
+    for (int el = 0; el < LE; el++){
+        for (int s = 0; s < numSrcBlocks; s++) {
             const size_t row = ((size_t)s * LE + el) * cap;
             gemmRowMajor(cublas, cap, D, F, CUDA_R_16F, asHalf(dHiddenAct) + row * F,
                          asHalf(dW2) + (size_t)el * F * D, dExpertOut + row * D);
         }
-
+    }
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 
@@ -298,8 +299,8 @@ void CudaMoE::combine() {
     const size_t slots = numSlots;
 
     // 4. Combine back into token order, scaled by the gate weight. Under EP the
-    //    rows came back from the expert ranks into dRetOut, in slot order.
-    const float* out = expertParallel ? dRetOut : dExpertOut;
+    //    rows came back from the expert ranks into dRecvResults, in slot order.
+    const float* out = expertParallel ? dRecvResults : dExpertOut;
     CUDA_CHECK(cudaMemset(dY, 0, (size_t)N * D * sizeof(float)));
     kernelCombine<<<blocks(slots * D), kBlock>>>((int)slots, D, dSlotToken, dWeights, out, dY);
     CUDA_CHECK(cudaGetLastError());
@@ -307,23 +308,23 @@ void CudaMoE::combine() {
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 
-void CudaMoE::getExpertIn(uint16_t* x) {
-    CUDA_CHECK(cudaMemcpy(x, dExpertIn, numSlots * cfg.d_model * sizeof(uint16_t),
+void CudaMoE::getSendTokens(uint16_t* x) {
+    CUDA_CHECK(cudaMemcpy(x, dTokensByExpert, numSlots * cfg.d_model * sizeof(uint16_t),
                           cudaMemcpyDeviceToHost));
 }
 
-void CudaMoE::setRecvIn(const uint16_t* x) {
-    CUDA_CHECK(cudaMemcpy(dRecvIn, x, numRecvSlots * cfg.d_model * sizeof(uint16_t),
+void CudaMoE::setRecvTokens(const uint16_t* x) {
+    CUDA_CHECK(cudaMemcpy(dRecvTokens, x, numRecvSlots * cfg.d_model * sizeof(uint16_t),
                           cudaMemcpyHostToDevice));
 }
 
-void CudaMoE::getExpertOut(float* y) {
+void CudaMoE::getSendResults(float* y) {
     CUDA_CHECK(cudaMemcpy(y, dExpertOut, numRecvSlots * cfg.d_model * sizeof(float),
                           cudaMemcpyDeviceToHost));
 }
 
-void CudaMoE::setReturnedOut(const float* y) {
-    CUDA_CHECK(cudaMemcpy(dRetOut, y, numSlots * cfg.d_model * sizeof(float),
+void CudaMoE::setRecvResults(const float* y) {
+    CUDA_CHECK(cudaMemcpy(dRecvResults, y, numSlots * cfg.d_model * sizeof(float),
                           cudaMemcpyHostToDevice));
 }
 

@@ -1,0 +1,184 @@
+gpua034.delta.ncsa.illinois.edu
+Sun Nov 29 20:20:11 EST 2026
+2494894
+-rwx------ 1 ewu7 grp_202 102880 2026-11-28_22:58:15 bin/moe
+-rw------- 1 ewu7 grp_202  14463 2026-11-26_15:59:32 src/moe.cu
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+######## correctness (nodrop: must PASS)
+== EP P=1 nodrop 
+EP: 1 ranks, cap=512 per expert per sending rank, GPU buffers
+forward pass: 0.223 ms slowest rank, 0.223 ms fastest rank
+dispatch  (ms): r0=0.082
+comm_out  (ms): r0=0.012
+experts   (ms): r0=0.104
+comm_back (ms): r0=0.011
+combine   (ms): r0=0.013
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== EP P=2 nodrop 
+[1] This process is not using the same device it did during gtl_init.
+ Current device_id 1 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+EP: 2 ranks, cap=256 per expert per sending rank, GPU buffers
+forward pass: 0.273 ms slowest rank, 0.272 ms fastest rank
+dispatch  (ms): r0=0.080 r1=0.078
+comm_out  (ms): r0=0.033 r1=0.033
+experts   (ms): r0=0.106 r1=0.110
+comm_back (ms): r0=0.041 r1=0.036
+combine   (ms): r0=0.014 r1=0.013
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== EP P=4 nodrop 
+[3] This process is not using the same device it did during gtl_init.
+ Current device_id 3 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+[2] This process is not using the same device it did during gtl_init.
+ Current device_id 2 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+[1] This process is not using the same device it did during gtl_init.
+ Current device_id 1 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+EP: 4 ranks, cap=128 per expert per sending rank, GPU buffers
+forward pass: 0.294 ms slowest rank, 0.293 ms fastest rank
+dispatch  (ms): r0=0.058 r1=0.057 r2=0.057 r3=0.055
+comm_out  (ms): r0=0.055 r1=0.058 r2=0.055 r3=0.057
+experts   (ms): r0=0.108 r1=0.105 r2=0.107 r3=0.108
+comm_back (ms): r0=0.057 r1=0.059 r2=0.058 r3=0.060
+combine   (ms): r0=0.014 r1=0.014 r2=0.016 r3=0.014
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== EP P=1 nodrop -H
+EP: 1 ranks, cap=512 per expert per sending rank, host staging
+forward pass: 0.605 ms slowest rank, 0.605 ms fastest rank
+dispatch  (ms): r0=0.088
+comm_out  (ms): r0=0.123
+experts   (ms): r0=0.114
+comm_back (ms): r0=0.224
+combine   (ms): r0=0.057
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== EP P=2 nodrop -H
+EP: 2 ranks, cap=256 per expert per sending rank, host staging
+forward pass: 1.220 ms slowest rank, 1.219 ms fastest rank
+dispatch  (ms): r0=0.081 r1=0.079
+comm_out  (ms): r0=0.351 r1=0.349
+experts   (ms): r0=0.108 r1=0.107
+comm_back (ms): r0=0.640 r1=0.644
+combine   (ms): r0=0.040 r1=0.041
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== EP P=4 nodrop -H
+EP: 4 ranks, cap=128 per expert per sending rank, host staging
+forward pass: 1.101 ms slowest rank, 1.089 ms fastest rank
+dispatch  (ms): r0=0.059 r1=0.060 r2=0.058 r3=0.061
+comm_out  (ms): r0=0.345 r1=0.315 r2=0.318 r3=0.317
+experts   (ms): r0=0.108 r1=0.105 r2=0.109 r3=0.107
+comm_back (ms): r0=0.558 r1=0.596 r2=0.579 r3=0.590
+combine   (ms): r0=0.024 r1=0.025 r2=0.026 r3=0.024
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+######## timing (big)
+== EP P=1 big 
+EP: 1 ranks, cap=40 per expert per sending rank, GPU buffers
+forward pass: 4.657 ms slowest rank, 4.657 ms fastest rank
+dispatch  (ms): r0=0.872
+comm_out  (ms): r0=0.018
+experts   (ms): r0=3.677
+comm_back (ms): r0=0.031
+combine   (ms): r0=0.058
+routing: 0/4096 tokens routed differently, max gate weight err 1.86e-07
+output: max abs err 8.10e-01, 114714/4194304 entries outside tolerance
+FAIL
+srun: error: gpua034: task 0: Exited with exit code 1
+== EP P=2 big 
+[1] This process is not using the same device it did during gtl_init.
+ Current device_id 1 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+EP: 2 ranks, cap=20 per expert per sending rank, GPU buffers
+forward pass: 4.592 ms slowest rank, 4.590 ms fastest rank
+dispatch  (ms): r0=0.833 r1=0.818
+comm_out  (ms): r0=0.063 r1=0.078
+experts   (ms): r0=3.547 r1=3.554
+comm_back (ms): r0=0.117 r1=0.111
+combine   (ms): r0=0.031 r1=0.031
+routing: 0/4096 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 5.71e-01, 168627/4194304 entries outside tolerance
+FAIL
+srun: error: gpua034: task 0: Exited with exit code 1
+srun: error: gpua034: task 1: Exited with exit code 1
+== EP P=4 big 
+[3] This process is not using the same device it did during gtl_init.
+ Current device_id 3 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+[2] This process is not using the same device it did during gtl_init.
+ Current device_id 2 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+[1] This process is not using the same device it did during gtl_init.
+ Current device_id 1 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+EP: 4 ranks, cap=10 per expert per sending rank, GPU buffers
+forward pass: 4.510 ms slowest rank, 4.505 ms fastest rank
+dispatch  (ms): r0=0.794 r1=0.800 r2=0.808 r3=0.777
+comm_out  (ms): r0=0.096 r1=0.092 r2=0.094 r3=0.126
+experts   (ms): r0=3.447 r1=3.451 r2=3.438 r3=3.435
+comm_back (ms): r0=0.150 r1=0.143 r2=0.143 r3=0.145
+combine   (ms): r0=0.022 r1=0.022 r2=0.022 r3=0.022
+routing: 0/4096 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 8.10e-01, 257254/4194304 entries outside tolerance
+FAIL
+srun: error: gpua034: tasks 0,2-3: Exited with exit code 1
+srun: error: gpua034: task 1: Exited with exit code 1
+== EP P=1 big -H
+EP: 1 ranks, cap=40 per expert per sending rank, host staging
+forward pass: 10.823 ms slowest rank, 10.823 ms fastest rank
+dispatch  (ms): r0=0.879
+comm_out  (ms): r0=2.033
+experts   (ms): r0=3.717
+comm_back (ms): r0=4.087
+combine   (ms): r0=0.106
+routing: 0/4096 tokens routed differently, max gate weight err 1.86e-07
+output: max abs err 5.71e-01, 114482/4194304 entries outside tolerance
+FAIL
+srun: error: gpua034: task 0: Exited with exit code 1
+== EP P=2 big -H
+EP: 2 ranks, cap=20 per expert per sending rank, host staging
+forward pass: 22.515 ms slowest rank, 22.514 ms fastest rank
+dispatch  (ms): r0=0.843 r1=0.837
+comm_out  (ms): r0=5.932 r1=5.934
+experts   (ms): r0=3.546 r1=3.590
+comm_back (ms): r0=12.116 r1=12.075
+combine   (ms): r0=0.077 r1=0.078
+routing: 0/4096 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 5.71e-01, 169932/4194304 entries outside tolerance
+FAIL
+srun: error: gpua034: task 1: Exited with exit code 1
+srun: error: gpua034: task 0: Exited with exit code 1
+== EP P=4 big -H
+EP: 4 ranks, cap=10 per expert per sending rank, host staging
+forward pass: 19.090 ms slowest rank, 18.922 ms fastest rank
+dispatch  (ms): r0=0.801 r1=0.800 r2=0.804 r3=0.782
+comm_out  (ms): r0=4.772 r1=4.765 r2=4.571 r3=5.183
+experts   (ms): r0=3.481 r1=3.521 r2=3.472 r3=3.492
+comm_back (ms): r0=9.924 r1=9.765 r2=10.173 r3=9.396
+combine   (ms): r0=0.068 r1=0.070 r2=0.069 r3=0.068
+routing: 0/4096 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 8.10e-01, 256291/4194304 entries outside tolerance
+FAIL
+srun: error: gpua034: tasks 0,2-3: Exited with exit code 1
+srun: error: gpua034: task 1: Exited with exit code 1
+== DP P=4 big
+forward pass: 4.288 ms slowest rank, 4.261 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 8.10e-01, 256692/4194304 entries outside tolerance
+FAIL
+srun: error: gpua034: tasks 0-2: Exited with exit code 1
+srun: error: gpua034: task 3: Exited with exit code 1

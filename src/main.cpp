@@ -2,6 +2,18 @@
 // pass, and checks routing and output against the reference.
 //
 //   ./bin/moe -m [s|d|e|t] [-H] <data_dir>    (-H: EP through host memory, for GHC)
+//
+// EP buffer pipeline (GPU buffers in CudaMoE; MPI calls here):
+//
+//   dX --route + orderTokensByExpert--> dTokensByExpert   my tokens, [E][cap]
+//      --MPI_Alltoallv (tokens)-------> dRecvTokens       tokens for my experts, [P][LE][cap]
+//      --expertCompute----------------> dExpertOut        same layout as dRecvTokens
+//      --MPI_Alltoallv (results)------> dRecvResults      results for my tokens, [E][cap]
+//      --combine----------------------> dY                [N, d_model], token order
+//
+// Single GPU and DP skip both exchanges: expertCompute reads dTokensByExpert
+// and combine reads dExpertOut. With -H, each exchange copies through the host
+// vectors send_tokens/recv_tokens and send_results/recv_results.
 
 #include <chrono>
 #include <cmath>
@@ -126,18 +138,18 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
 
     // -H: stage through host memory, for MPI that isn't CUDA-aware (GHC).
     // Otherwise MPI reads and writes the GPU buffers directly.
-    std::vector<uint16_t> send_in, recv_in;
-    std::vector<float> send_out, recv_out;
+    std::vector<uint16_t> send_tokens, recv_tokens;
+    std::vector<float> send_results, recv_results;
     if (usingGHC) {
-        send_in.resize(moe.sendSlots() * D);
-        recv_in.resize(moe.recvSlots() * D);
-        send_out.resize(moe.recvSlots() * D);
-        recv_out.resize(moe.sendSlots() * D);
+        send_tokens.resize(moe.sendSlots() * D);
+        recv_tokens.resize(moe.recvSlots() * D);
+        send_results.resize(moe.recvSlots() * D);
+        recv_results.resize(moe.sendSlots() * D);
     }
-    void* out_send = usingGHC ? (void*)send_in.data()  : moe.expertInBuf();
-    void* out_recv = usingGHC ? (void*)recv_in.data()  : moe.recvInBuf();
-    void* back_send = usingGHC ? (void*)send_out.data() : moe.expertOutBuf();
-    void* back_recv = usingGHC ? (void*)recv_out.data() : moe.retOutBuf();
+    void* tokens_send = usingGHC ? (void*)send_tokens.data()  : moe.sendTokensBuf();
+    void* tokens_recv = usingGHC ? (void*)recv_tokens.data()  : moe.recvTokensBuf();
+    void* results_send = usingGHC ? (void*)send_results.data() : moe.sendResultsBuf();
+    void* results_recv = usingGHC ? (void*)recv_results.data() : moe.recvResultsBuf();
 
     // Per-stage seconds, summed over timed iterations. Each stage ends with a
     // sync or blocking call, so CPU timers cover the GPU work.
@@ -151,11 +163,11 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
 
         // tokens out to the ranks that own their experts
         t0 = MPI_Wtime();
-        if (usingGHC) moe.getExpertIn(send_in.data());
-        MPI_Alltoallv(out_send, send_counts.data(), send_displs.data(), MPI_UINT16_T,
-                      out_recv, recv_counts.data(), recv_displs.data(), MPI_UINT16_T,
+        if (usingGHC) moe.getSendTokens(send_tokens.data());
+        MPI_Alltoallv(tokens_send, send_counts.data(), send_displs.data(), MPI_UINT16_T,
+                      tokens_recv, recv_counts.data(), recv_displs.data(), MPI_UINT16_T,
                       MPI_COMM_WORLD);
-        if (usingGHC) moe.setRecvIn(recv_in.data());
+        if (usingGHC) moe.setRecvTokens(recv_tokens.data());
         t_comm_out += MPI_Wtime() - t0;
 
         t0 = MPI_Wtime();
@@ -164,11 +176,11 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
 
         // results back to the ranks that own the tokens, landing in the original slots
         t0 = MPI_Wtime();
-        if (usingGHC) moe.getExpertOut(send_out.data());
-        MPI_Alltoallv(back_send, recv_counts.data(), recv_displs.data(), MPI_FLOAT,
-                      back_recv, send_counts.data(), send_displs.data(), MPI_FLOAT,
+        if (usingGHC) moe.getSendResults(send_results.data());
+        MPI_Alltoallv(results_send, recv_counts.data(), recv_displs.data(), MPI_FLOAT,
+                      results_recv, send_counts.data(), send_displs.data(), MPI_FLOAT,
                       MPI_COMM_WORLD);
-        if (usingGHC) moe.setReturnedOut(recv_out.data());
+        if (usingGHC) moe.setRecvResults(recv_results.data());
         t_comm_back += MPI_Wtime() - t0;
 
         t0 = MPI_Wtime();
