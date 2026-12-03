@@ -36,7 +36,18 @@ struct Results {
 
 static bool results_checker_helper(const Results& moe_results, const MoEData& data) {
     const MoEConfig& c = data.cfg;
-    
+    printf("N=%d d_model=%d d_ff=%d E=%d C=%.2f cap=%d\n", c.N, c.d_model, c.d_ff, c.E, c.C, c.cap);
+
+    CudaMoE moe;
+    moe.setup(data);
+    moe.forward();  // warmup
+
+    const int iters = 10;
+    auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < iters; i++) moe.forward();  // forward() waits for the GPU
+    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    printf("forward: %.3f ms (avg of %d)\n", ms / iters, iters);
+
     // 1. Routing. Check this first: if a token goes to the wrong expert, its
     //    output row cannot match.
     int routeMismatch = 0;
