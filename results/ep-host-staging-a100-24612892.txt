@@ -1,0 +1,115 @@
+gpua027.delta.ncsa.illinois.edu
+Thu Nov 26 18:49:03 EST 2026
+e831d86
+-rwx------ 1 ewu7 grp_202 102936 2026-11-26_16:00:05 bin/moe
+-rw------- 1 ewu7 grp_202  14463 2026-11-26_15:59:32 src/moe.cu
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+######## correctness (nodrop: must PASS)
+== single nodrop
+N=512 d_model=64 d_ff=256 E=8 C=8.00 cap=512
+forward: 0.193 ms (avg of 10)
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== EP P=1 nodrop
+EP: 1 ranks, cap=512 per expert per sending rank
+forward pass: 0.554 ms slowest rank, 0.554 ms fastest rank
+dispatch  (ms): r0=0.081
+comm_out  (ms): r0=0.110
+experts   (ms): r0=0.113
+comm_back (ms): r0=0.193
+combine   (ms): r0=0.056
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== EP P=2 nodrop
+EP: 2 ranks, cap=256 per expert per sending rank
+forward pass: 0.545 ms slowest rank, 0.545 ms fastest rank
+dispatch  (ms): r0=0.079 r1=0.077
+comm_out  (ms): r0=0.117 r1=0.119
+experts   (ms): r0=0.104 r1=0.104
+comm_back (ms): r0=0.204 r1=0.204
+combine   (ms): r0=0.040 r1=0.040
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== EP P=4 nodrop
+EP: 4 ranks, cap=128 per expert per sending rank
+forward pass: 0.513 ms slowest rank, 0.511 ms fastest rank
+dispatch  (ms): r0=0.056 r1=0.055 r2=0.056 r3=0.055
+comm_out  (ms): r0=0.124 r1=0.127 r2=0.129 r3=0.123
+experts   (ms): r0=0.108 r1=0.106 r2=0.105 r3=0.107
+comm_back (ms): r0=0.198 r1=0.201 r2=0.199 r3=0.204
+combine   (ms): r0=0.024 r1=0.023 r2=0.024 r3=0.023
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+######## timing (big: FAIL from drops expected, routing must be 0 mismatches)
+== single big
+N=4096 d_model=1024 d_ff=4096 E=128 C=1.25 cap=40
+forward: 4.604 ms (avg of 10)
+routing: 0/4096 tokens routed differently, max gate weight err 1.86e-07
+output: max abs err 8.10e-01, 107538/4194304 entries outside tolerance
+FAIL
+srun: error: gpua027: task 0: Exited with exit code 1
+== DP P=1 big
+forward pass: 4.603 ms slowest rank, 4.603 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 1.86e-07
+output: max abs err 8.10e-01, 107912/4194304 entries outside tolerance
+FAIL
+srun: error: gpua027: task 0: Exited with exit code 1
+== DP P=2 big
+forward pass: 4.393 ms slowest rank, 4.368 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 8.10e-01, 180592/4194304 entries outside tolerance
+FAIL
+srun: error: gpua027: task 1: Exited with exit code 1
+srun: error: gpua027: task 0: Exited with exit code 1
+== DP P=4 big
+forward pass: 4.294 ms slowest rank, 4.257 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 8.10e-01, 258308/4194304 entries outside tolerance
+FAIL
+srun: error: gpua027: tasks 1-2: Exited with exit code 1
+srun: error: gpua027: task 0: Exited with exit code 1
+srun: error: gpua027: task 3: Exited with exit code 1
+== EP P=1 big
+EP: 1 ranks, cap=40 per expert per sending rank
+forward pass: 10.670 ms slowest rank, 10.670 ms fastest rank
+dispatch  (ms): r0=0.870
+comm_out  (ms): r0=2.126
+experts   (ms): r0=3.751
+comm_back (ms): r0=3.816
+combine   (ms): r0=0.106
+routing: 0/4096 tokens routed differently, max gate weight err 1.86e-07
+output: max abs err 8.10e-01, 111367/4194304 entries outside tolerance
+FAIL
+srun: error: gpua027: task 0: Exited with exit code 1
+== EP P=2 big
+EP: 2 ranks, cap=20 per expert per sending rank
+forward pass: 8.764 ms slowest rank, 8.762 ms fastest rank
+dispatch  (ms): r0=0.829 r1=0.842
+comm_out  (ms): r0=1.503 r1=1.491
+experts   (ms): r0=3.542 r1=3.536
+comm_back (ms): r0=2.814 r1=2.815
+combine   (ms): r0=0.075 r1=0.078
+routing: 0/4096 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 8.10e-01, 179168/4194304 entries outside tolerance
+FAIL
+srun: error: gpua027: tasks 0-1: Exited with exit code 1
+== EP P=4 big
+EP: 4 ranks, cap=10 per expert per sending rank
+forward pass: 7.706 ms slowest rank, 7.620 ms fastest rank
+dispatch  (ms): r0=0.790 r1=0.806 r2=0.810 r3=0.786
+comm_out  (ms): r0=1.058 r1=1.078 r2=1.056 r3=1.151
+experts   (ms): r0=3.521 r1=3.487 r2=3.507 r3=3.523
+comm_back (ms): r0=2.267 r1=2.180 r2=2.194 r3=2.175
+combine   (ms): r0=0.070 r1=0.069 r2=0.070 r3=0.069
+routing: 0/4096 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 8.10e-01, 256468/4194304 entries outside tolerance
+FAIL
+srun: error: gpua027: tasks 0,3: Exited with exit code 1
+srun: error: gpua027: tasks 1-2: Exited with exit code 1

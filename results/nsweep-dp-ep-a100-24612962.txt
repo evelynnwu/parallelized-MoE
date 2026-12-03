@@ -1,0 +1,220 @@
+gpua059.delta.ncsa.illinois.edu
+Fri Nov 27 03:05:18 EST 2026
+e831d86
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+reference self-checks: PASS (fast vs slow max diff 3.13e-06, 4096 drops at C=0.5)
+N=8192 d_model=1024 d_ff=4096 E=128 C=1.25 cap=80 k_hot=1 s=1
+routed per expert:    [587, 58, 76, 74, 48, 54, 48, 44, 52, 53, 66, 51, 54, 60, 52, 63, 44, 60, 69, 70, 60, 62, 65, 67, 61, 62, 47, 74, 71, 75, 56, 65, 68, 59, 59, 59, 53, 50, 52, 46, 44, 59, 58, 77, 81, 76, 60, 51, 36, 72, 67, 62, 58, 52, 55, 60, 71, 43, 51, 61, 54, 72, 60, 83, 66, 63, 67, 64, 56, 51, 49, 55, 78, 60, 62, 57, 84, 76, 63, 64, 57, 53, 69, 87, 66, 53, 59, 62, 48, 57, 66, 59, 41, 52, 44, 53, 46, 73, 89, 44, 64, 60, 41, 59, 55, 56, 70, 57, 47, 48, 62, 45, 64, 64, 66, 74, 62, 60, 66, 76, 59, 61, 44, 78, 47, 59, 55, 43]
+processed per expert: [80, 58, 76, 74, 48, 54, 48, 44, 52, 53, 66, 51, 54, 60, 52, 63, 44, 60, 69, 70, 60, 62, 65, 67, 61, 62, 47, 74, 71, 75, 56, 65, 68, 59, 59, 59, 53, 50, 52, 46, 44, 59, 58, 77, 80, 76, 60, 51, 36, 72, 67, 62, 58, 52, 55, 60, 71, 43, 51, 61, 54, 72, 60, 80, 66, 63, 67, 64, 56, 51, 49, 55, 78, 60, 62, 57, 80, 76, 63, 64, 57, 53, 69, 80, 66, 53, 59, 62, 48, 57, 66, 59, 41, 52, 44, 53, 46, 73, 80, 44, 64, 60, 41, 59, 55, 56, 70, 57, 47, 48, 62, 45, 64, 64, 66, 74, 62, 60, 66, 76, 59, 61, 44, 78, 47, 59, 55, 43]
+imbalance rho = 9.17, dropped 531/8192 (6.5%)
+wrote reference data to /u/ewu7/moe-data/n8192/
+== single N=8192
+N=8192 d_model=1024 d_ff=4096 E=128 C=1.25 cap=80
+forward: 5.166 ms (avg of 10)
+routing: 0/8192 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 4.42e-01, 149183/8388608 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+== DP P=1 N=8192
+forward pass: 5.172 ms slowest rank, 5.172 ms fastest rank
+routing: 0/8192 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 4.42e-01, 148216/8388608 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+== EP P=1 N=8192
+EP: 1 ranks, cap=80 per expert per sending rank
+forward pass: 17.431 ms slowest rank, 17.431 ms fastest rank
+dispatch  (ms): r0=0.946
+comm_out  (ms): r0=3.755
+experts   (ms): r0=4.178
+comm_back (ms): r0=8.394
+combine   (ms): r0=0.158
+routing: 0/8192 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 4.42e-01, 148778/8388608 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+== DP P=2 N=8192
+forward pass: 4.586 ms slowest rank, 4.568 ms fastest rank
+routing: 0/8192 tokens routed differently, max gate weight err 4.17e-07
+output: max abs err 4.90e-01, 175424/8388608 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+srun: error: gpua059: task 1: Exited with exit code 1
+== EP P=2 N=8192
+EP: 2 ranks, cap=40 per expert per sending rank
+forward pass: 14.031 ms slowest rank, 14.029 ms fastest rank
+dispatch  (ms): r0=0.886 r1=0.859
+comm_out  (ms): r0=3.040 r1=3.075
+experts   (ms): r0=3.738 r1=3.742
+comm_back (ms): r0=6.260 r1=6.247
+combine   (ms): r0=0.106 r1=0.106
+routing: 0/8192 tokens routed differently, max gate weight err 4.17e-07
+output: max abs err 4.90e-01, 177435/8388608 entries outside tolerance
+FAIL
+srun: error: gpua059: task 1: Exited with exit code 1
+srun: error: gpua059: task 0: Exited with exit code 1
+== DP P=4 N=8192
+forward pass: 4.387 ms slowest rank, 4.322 ms fastest rank
+routing: 0/8192 tokens routed differently, max gate weight err 3.58e-07
+output: max abs err 8.52e-01, 247764/8388608 entries outside tolerance
+FAIL
+srun: error: gpua059: tasks 0,2: Exited with exit code 1
+srun: error: gpua059: tasks 1,3: Exited with exit code 1
+== EP P=4 N=8192
+srun: Step created for StepId=24612962.6
+EP: 4 ranks, cap=20 per expert per sending rank
+forward pass: 11.195 ms slowest rank, 11.121 ms fastest rank
+dispatch  (ms): r0=0.832 r1=0.829 r2=0.808 r3=0.821
+comm_out  (ms): r0=2.272 r1=2.095 r2=2.217 r3=2.367
+experts   (ms): r0=3.541 r1=3.562 r2=3.579 r3=3.594
+comm_back (ms): r0=4.473 r1=4.631 r2=4.440 r3=4.288
+combine   (ms): r0=0.077 r1=0.078 r2=0.076 r3=0.078
+routing: 0/8192 tokens routed differently, max gate weight err 3.58e-07
+output: max abs err 8.52e-01, 247814/8388608 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+srun: error: gpua059: tasks 1-3: Exited with exit code 1
+reference self-checks: PASS (fast vs slow max diff 3.01e-06, 8192 drops at C=0.5)
+N=16384 d_model=1024 d_ff=4096 E=128 C=1.25 cap=160 k_hot=1 s=1
+routed per expert:    [1084, 115, 99, 114, 150, 81, 138, 145, 120, 119, 124, 78, 83, 167, 103, 130, 102, 152, 125, 126, 97, 139, 137, 104, 104, 111, 132, 148, 139, 140, 104, 131, 106, 93, 132, 107, 117, 141, 158, 92, 147, 95, 128, 90, 96, 118, 134, 118, 141, 121, 147, 96, 102, 149, 98, 106, 109, 125, 89, 109, 123, 117, 100, 142, 119, 135, 101, 96, 137, 135, 92, 136, 115, 116, 94, 101, 124, 130, 140, 148, 101, 110, 98, 108, 84, 163, 160, 128, 125, 136, 129, 108, 148, 104, 120, 154, 106, 138, 129, 105, 133, 120, 178, 91, 94, 103, 141, 111, 153, 126, 139, 136, 120, 108, 124, 99, 104, 102, 146, 158, 102, 118, 139, 115, 113, 127, 105, 119]
+processed per expert: [160, 115, 99, 114, 150, 81, 138, 145, 120, 119, 124, 78, 83, 160, 103, 130, 102, 152, 125, 126, 97, 139, 137, 104, 104, 111, 132, 148, 139, 140, 104, 131, 106, 93, 132, 107, 117, 141, 158, 92, 147, 95, 128, 90, 96, 118, 134, 118, 141, 121, 147, 96, 102, 149, 98, 106, 109, 125, 89, 109, 123, 117, 100, 142, 119, 135, 101, 96, 137, 135, 92, 136, 115, 116, 94, 101, 124, 130, 140, 148, 101, 110, 98, 108, 84, 160, 160, 128, 125, 136, 129, 108, 148, 104, 120, 154, 106, 138, 129, 105, 133, 120, 160, 91, 94, 103, 141, 111, 153, 126, 139, 136, 120, 108, 124, 99, 104, 102, 146, 158, 102, 118, 139, 115, 113, 127, 105, 119]
+imbalance rho = 8.47, dropped 952/16384 (5.8%)
+wrote reference data to /u/ewu7/moe-data/n16384/
+== single N=16384
+N=16384 d_model=1024 d_ff=4096 E=128 C=1.25 cap=160
+forward: 6.159 ms (avg of 10)
+routing: 0/16384 tokens routed differently, max gate weight err 1.16e-06
+output: max abs err 7.09e-01, 269752/16777216 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+== DP P=1 N=16384
+forward pass: 6.176 ms slowest rank, 6.176 ms fastest rank
+routing: 0/16384 tokens routed differently, max gate weight err 1.16e-06
+output: max abs err 7.09e-01, 270820/16777216 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+== EP P=1 N=16384
+EP: 1 ranks, cap=160 per expert per sending rank
+forward pass: 31.024 ms slowest rank, 31.024 ms fastest rank
+dispatch  (ms): r0=1.101
+comm_out  (ms): r0=8.214
+experts   (ms): r0=4.940
+comm_back (ms): r0=16.514
+combine   (ms): r0=0.255
+routing: 0/16384 tokens routed differently, max gate weight err 1.16e-06
+output: max abs err 4.65e-01, 239734/16777216 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+== DP P=2 N=16384
+forward pass: 5.180 ms slowest rank, 5.171 ms fastest rank
+routing: 0/16384 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 7.09e-01, 306094/16777216 entries outside tolerance
+FAIL
+srun: error: gpua059: tasks 0-1: Exited with exit code 1
+== EP P=2 N=16384
+EP: 2 ranks, cap=80 per expert per sending rank
+forward pass: 25.313 ms slowest rank, 25.311 ms fastest rank
+dispatch  (ms): r0=0.945 r1=0.952
+comm_out  (ms): r0=6.938 r1=6.830
+experts   (ms): r0=4.145 r1=4.139
+comm_back (ms): r0=13.125 r1=13.235
+combine   (ms): r0=0.158 r1=0.156
+routing: 0/16384 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 9.37e-01, 305213/16777216 entries outside tolerance
+FAIL
+srun: error: gpua059: tasks 0-1: Exited with exit code 1
+== DP P=4 N=16384
+forward pass: 4.623 ms slowest rank, 4.585 ms fastest rank
+routing: 0/16384 tokens routed differently, max gate weight err 4.47e-07
+output: max abs err 7.73e-01, 385533/16777216 entries outside tolerance
+FAIL
+srun: error: gpua059: tasks 1,3: Exited with exit code 1
+srun: error: gpua059: tasks 0,2: Exited with exit code 1
+== EP P=4 N=16384
+EP: 4 ranks, cap=40 per expert per sending rank
+forward pass: 19.078 ms slowest rank, 18.860 ms fastest rank
+dispatch  (ms): r0=0.866 r1=0.868 r2=0.889 r3=0.880
+comm_out  (ms): r0=5.714 r1=4.621 r2=4.598 r3=5.174
+experts   (ms): r0=3.691 r1=3.701 r2=3.721 r3=3.711
+comm_back (ms): r0=8.475 r1=9.780 r2=9.713 r3=9.206
+combine   (ms): r0=0.114 r1=0.107 r2=0.106 r3=0.106
+routing: 0/16384 tokens routed differently, max gate weight err 4.47e-07
+output: max abs err 7.73e-01, 380458/16777216 entries outside tolerance
+FAIL
+srun: error: gpua059: task 2: Exited with exit code 1
+srun: error: gpua059: task 1: Exited with exit code 1
+srun: error: gpua059: tasks 0,3: Exited with exit code 1
+reference self-checks: PASS (fast vs slow max diff 3.87e-06, 16384 drops at C=0.5)
+N=32768 d_model=1024 d_ff=4096 E=128 C=1.25 cap=320 k_hot=1 s=1
+routed per expert:    [2457, 245, 221, 276, 237, 281, 210, 232, 221, 200, 195, 221, 194, 288, 261, 251, 211, 245, 220, 208, 259, 223, 213, 190, 315, 226, 178, 314, 219, 244, 222, 231, 239, 246, 235, 260, 235, 244, 232, 226, 255, 250, 242, 230, 290, 244, 261, 303, 199, 303, 328, 179, 234, 301, 235, 222, 229, 270, 235, 266, 252, 193, 247, 253, 157, 249, 238, 269, 244, 218, 221, 255, 191, 288, 250, 257, 228, 226, 257, 229, 227, 209, 276, 207, 207, 236, 315, 195, 202, 201, 212, 202, 211, 184, 200, 220, 285, 217, 251, 194, 220, 298, 269, 206, 207, 198, 227, 256, 265, 224, 259, 325, 264, 286, 278, 211, 244, 231, 202, 216, 217, 249, 262, 291, 235, 260, 286, 208]
+processed per expert: [320, 245, 221, 276, 237, 281, 210, 232, 221, 200, 195, 221, 194, 288, 261, 251, 211, 245, 220, 208, 259, 223, 213, 190, 315, 226, 178, 314, 219, 244, 222, 231, 239, 246, 235, 260, 235, 244, 232, 226, 255, 250, 242, 230, 290, 244, 261, 303, 199, 303, 320, 179, 234, 301, 235, 222, 229, 270, 235, 266, 252, 193, 247, 253, 157, 249, 238, 269, 244, 218, 221, 255, 191, 288, 250, 257, 228, 226, 257, 229, 227, 209, 276, 207, 207, 236, 315, 195, 202, 201, 212, 202, 211, 184, 200, 220, 285, 217, 251, 194, 220, 298, 269, 206, 207, 198, 227, 256, 265, 224, 259, 320, 264, 286, 278, 211, 244, 231, 202, 216, 217, 249, 262, 291, 235, 260, 286, 208]
+imbalance rho = 9.60, dropped 2150/32768 (6.6%)
+wrote reference data to /u/ewu7/moe-data/n32768/
+== single N=32768
+N=32768 d_model=1024 d_ff=4096 E=128 C=1.25 cap=320
+forward: 9.423 ms (avg of 10)
+routing: 1/32768 tokens routed differently, max gate weight err 1.19e-06
+output: max abs err 8.05e-01, 462233/33554432 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+== DP P=1 N=32768
+forward pass: 9.423 ms slowest rank, 9.423 ms fastest rank
+routing: 1/32768 tokens routed differently, max gate weight err 1.19e-06
+output: max abs err 8.05e-01, 479333/33554432 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+== EP P=1 N=32768
+EP: 1 ranks, cap=320 per expert per sending rank
+forward pass: 59.134 ms slowest rank, 59.134 ms fastest rank
+dispatch  (ms): r0=2.346
+comm_out  (ms): r0=16.384
+experts   (ms): r0=6.753
+comm_back (ms): r0=33.199
+combine   (ms): r0=0.451
+routing: 1/32768 tokens routed differently, max gate weight err 1.19e-06
+output: max abs err 8.66e-01, 486102/33554432 entries outside tolerance
+FAIL
+srun: error: gpua059: task 0: Exited with exit code 1
+== DP P=2 N=32768
+forward pass: 6.140 ms slowest rank, 6.136 ms fastest rank
+routing: 1/32768 tokens routed differently, max gate weight err 1.19e-06
+output: max abs err 8.66e-01, 506599/33554432 entries outside tolerance
+FAIL
+srun: error: gpua059: task 1: Exited with exit code 1
+srun: error: gpua059: task 0: Exited with exit code 1
+== EP P=2 N=32768
+EP: 2 ranks, cap=160 per expert per sending rank
+forward pass: 44.472 ms slowest rank, 44.468 ms fastest rank
+dispatch  (ms): r0=1.130 r1=1.096
+comm_out  (ms): r0=13.036 r1=13.125
+experts   (ms): r0=4.892 r1=4.915
+comm_back (ms): r0=25.159 r1=25.075
+combine   (ms): r0=0.254 r1=0.256
+routing: 1/32768 tokens routed differently, max gate weight err 1.19e-06
+output: max abs err 6.86e-01, 477046/33554432 entries outside tolerance
+FAIL
+srun: error: gpua059: tasks 0-1: Exited with exit code 1
+== DP P=4 N=32768
+forward pass: 5.176 ms slowest rank, 5.125 ms fastest rank
+routing: 0/32768 tokens routed differently, max gate weight err 3.58e-07
+output: max abs err 8.66e-01, 572748/33554432 entries outside tolerance
+FAIL
+srun: error: gpua059: tasks 1,3: Exited with exit code 1
+srun: error: gpua059: tasks 0,2: Exited with exit code 1
+== EP P=4 N=32768
+EP: 4 ranks, cap=80 per expert per sending rank
+forward pass: 35.565 ms slowest rank, 35.090 ms fastest rank
+dispatch  (ms): r0=0.939 r1=0.948 r2=0.966 r3=0.952
+comm_out  (ms): r0=10.419 r1=9.803 r2=10.243 r3=12.335
+experts   (ms): r0=4.135 r1=4.172 r2=4.180 r3=4.190
+comm_back (ms): r0=19.908 r1=20.483 r2=19.999 r3=17.456
+combine   (ms): r0=0.157 r1=0.157 r2=0.156 r3=0.156
+routing: 0/32768 tokens routed differently, max gate weight err 3.58e-07
+output: max abs err 8.66e-01, 580071/33554432 entries outside tolerance
+FAIL
+srun: error: gpua059: tasks 0,2: Exited with exit code 1
+srun: error: gpua059: task 3: Exited with exit code 1
+srun: error: gpua059: task 1: Exited with exit code 1
