@@ -91,5 +91,12 @@ private:
     float*    dExpertOut = nullptr;    // [recv slots, d_model]  fp32
     float*    dRecvResults = nullptr;  // [E * cap, d_model]     fp32, EP only: my tokens' rows, sent back
 
+    // updated: batched expert GEMMs. In the batch, we have one entry per (source block, local
+    // expert), numBatches = numSrcBlocks * numLocalExperts. dBatchPtrs is a device
+    // array of 6 * numBatches pointers into the buffers above, built once in
+    // setup(): [A1 | B1 | C1 | A2 | B2 | C2], each numBatches long.
+    int    numBatches = 0;
+    void** dBatchPtrs = nullptr;
+
     float* dY = nullptr;             // [N, d_model]        fp32
 };

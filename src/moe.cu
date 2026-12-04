@@ -1,16 +1,26 @@
 #include <cmath>
 #include <cstdint>
 #include <cuda_fp16.h>
+#include <vector>  
 
 #include "cuda_check.h"
 #include "moe.h"
 
-// Router, one thread per token t. rawLogits = x * Wg comes from a cuBLAS SGEMM
-// in forward(), so each thread only loops over the E experts:
+// Router: picks each token's expert and its gate weight. One thread per token t.
+// rawLogits = x * Wg comes from a cuBLAS SGEMM in route(), so each thread only
+// loops over the E experts:
 //   logits[e] = rawLogits[t, e] + b[e]
 //   probs     = softmax(logits)
-//   indices[t] = argmax_e probs[e]  
+//   indices[t] = argmax_e probs[e]
 //   weights[t] = probs[indices[t]]
+//
+// Inputs:
+//   N, E       tokens on this GPU, number of experts
+//   rawLogits  [N, E] fp32  router score of every token for every expert (no bias yet)
+//   b          [E]    fp32  router bias
+// Outputs:
+//   indices    [N] int32  expert each token goes to (0..E-1)
+//   weights    [N] fp32   that expert's softmax probability (scales the output in combine)
 #define MAX_E 128
 #define MAX_N 4096
 
@@ -42,11 +52,21 @@ __global__ void kernelRouter(int N, int E, const float* rawLogits, const float* 
     weights[t] = expf(logits[best] - logits[best]) / sum; 
 }
 
-// One thread per token. Token t takes the next free position in its expert with
-// atomicAdd, so positions are unique but in arbitrary order (not token order):
-// with drops, which tokens are kept differs from the reference.
+// Dispatch: copies each token's row into its expert's block of slots. One thread
+// per token. Token t takes the next free position in its expert with atomicAdd,
+// so positions are unique but in arbitrary order (not token order): with drops,
+// which tokens are kept differs from the reference.
 // Tokens with position >= cap are dropped. Empty slots are already -1 / zero.
-// After the kernel, cursor[e] = tokens routed to e (including dropped ones).
+//
+// Inputs:
+//   N, D, E, cap  tokens on this GPU, d_model, number of experts, slots per expert
+//   indices       [N]    int32  expert of each token (from kernelRouter)
+//   x             [N, D] fp16   token rows
+// In/out:
+//   cursor        [E]    int32  must be 0 on entry; after: # tokens routed to e 
+// Outputs:
+//   slotToken     [E * cap]    int32  identifies the token in each slot (slot = e * cap + pos), -1 if empty
+//   expertIn      [E * cap, D] fp16   token (the actual d-dim token) rows grouped by expert (dTokensByExpert)
 __global__ void kernelDispatch(int N, int D, int E, int cap, const int32_t* indices,
                                const __half* x, int32_t* cursor, int32_t* slotToken, __half* expertIn) {
     int t = blockIdx.x * blockDim.x + threadIdx.x;
@@ -63,17 +83,30 @@ __global__ void kernelDispatch(int N, int D, int E, int cap, const int32_t* indi
     }
 }
 
-// One thread per element: out[i] = float(in[i]). Used once in setup() to give the
-// fp32 router GEMM an fp32 copy of x.
+// fp16 -> fp32 copy. One thread per element: out[i] = float(in[i]). Used once in
+// setup() to give the fp32 router GEMM an fp32 copy of x.
+//
+// Inputs:
+//   n    number of elements (N * D for x)
+//   in   [n] fp16  values to convert (dX)
+// Outputs:
+//   out  [n] fp32  same values in fp32 (dXfloat)
 __global__ void kernelHalfToFloat(size_t n, const __half* in, float* out) {
     size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
     out[i] = __half2float(in[i]);
 }
 
-// One thread per element: out[i] = GELU(in[i]):
-// PyTorch equation:  0.5f * h * (1.f + erff(h * 0.70710678f)), h represents hidden layer input
+// GELU activation between the two expert GEMMs. One thread per element:
+// out[i] = GELU(in[i]), with PyTorch's equation
+// 0.5f * h * (1.f + erff(h * 0.70710678f)), h = hidden layer value.
 // Output is fp16 because it feeds the second (fp16) GEMM.
+//
+// Inputs:
+//   n    number of elements (expert rows * d_ff)
+//   in   [rows, d_ff] fp32  hidden layer, tokens * W1 (dHidden)
+// Outputs:
+//   out  [rows, d_ff] fp16  GELU(hidden), input to the W2 GEMM (dHiddenAct)
 __global__ void kernelGelu(size_t n, const float* in, __half* out) {
     size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
@@ -82,7 +115,19 @@ __global__ void kernelGelu(size_t n, const float* in, __half* out) {
     out[i] = __float2half(g);
 }
 
-// Line 47 equivalent from sequential_moe.py
+// Combine: puts each expert output row back at its token's position, scaled by
+// the gate weight (line 47 equivalent from sequential_moe.py). One thread per
+// (slot, column) element.
+//
+// Inputs:
+//   numSlots, D  E * cap slots, d_model
+//   slotToken    [E * cap]    int32  token in each slot, -1 if empty (from kernelDispatch)
+//   weights      [N]          fp32   gate weight of each token (from kernelRouter)
+//   expertOut    [E * cap, D] fp32   expert output rows in slot order
+//                                    (dExpertOut, or dRecvResults under EP)
+// Outputs:
+//   y            [N, D]       fp32   layer output in token order. Must be zeroed
+//                                    first: dropped tokens' rows are never written.
 __global__ void kernelCombine(int numSlots, int D, const int32_t* slotToken,
                               const float* weights, const float* expertOut, float* y) {
     size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x; // total number of threads is numSlots * D (number of columns aka d_model)
@@ -118,6 +163,21 @@ static void gemmRowMajor(cublasHandle_t handle, int M, int N, int K, cudaDataTyp
                               CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT));
 }
 
+// updated: batched gemmRowMajor, one launch for C[i] = A[i] * B[i], for all i < batch.
+// Every entry has the same dimensions M, N, K; only the pointers (locations in the overall weight array) differ.
+static void gemmBatchedRowMajor(cublasHandle_t handle, int M, int N, int K, cudaDataType_t in,
+                                const void* const* A, const void* const* B, void* const* C,
+                                int batch) {
+    const float alpha = 1.f, beta = 0.f;
+    CUBLAS_CHECK(cublasGemmBatchedEx(handle, CUBLAS_OP_N, CUBLAS_OP_N,
+                                     N, M, K, &alpha,
+                                     B, in, N,
+                                     A, in, K,
+                                     &beta,
+                                     C, CUDA_R_32F, N,
+                                     batch, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT));
+}
+
 static const __half* asHalf(const uint16_t* p) { return reinterpret_cast<const __half*>(p); }
 static __half* asHalf(uint16_t* p) { return reinterpret_cast<__half*>(p); }
 
@@ -150,6 +210,7 @@ CudaMoE::~CudaMoE() {
     cudaFree(dExpertOut);
     cudaFree(dRecvResults);
     cudaFree(dY);
+    cudaFree(dBatchPtrs);  
 }
 
 void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_num_tokens, int this_gpu_rank,
@@ -234,6 +295,38 @@ void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_
     // x never changes between forward() calls, so convert it to fp32 once here.
     kernelHalfToFloat<<<blocks(N * D), kBlock>>>(N * D, asHalf(dX), dXfloat);
     CUDA_CHECK(cudaGetLastError());
+
+    // updated: pointers for the batched expert GEMMs. Buffers never move after
+    // this point, so these are the same offsets the old per-GEMM loop computed,
+    // worked out once instead of every forward().
+    //
+    // ptrs is 6 sections of nb = numSrcBlocks * LE addresses: A1 | B1 | C1 | A2 | B2 | C2.
+    // Entry i = el * numSrcBlocks + s is one GEMM: local expert el's cap rows that
+    // came from source rank s. Each address is where that matrix starts:
+    //   A1[i]  expert el's cap token rows from rank s   (in dTokensByExpert / dRecvTokens)
+    //   B1[i]  expert el's W1                            (same for every s)
+    //   C1[i]  where those cap rows' W1 output goes      (in dHidden)
+    //   A2/B2/C2 are the same for the W2 GEMM.
+    // EP with P = 4: A1[0..3] = expert 0's rows from ranks 0..3, A1[4..7] = expert 1's, ...
+    // Single GPU / DP (numSrcBlocks = 1): i = el, so A1[i] = expert i's cap rows.
+    numBatches = numSrcBlocks * numLocalExperts;
+    const size_t nb = numBatches, cap = cfg.cap;
+    const __half* in = asHalf(expertParallel ? dRecvTokens : dTokensByExpert);
+    std::vector<void*> ptrs(6 * nb);
+    for (size_t el = 0; el < LE; el++) {
+        for (size_t s = 0; s < (size_t)numSrcBlocks; s++) {
+            const size_t i = el * numSrcBlocks + s;
+            const size_t row = (s * LE + el) * cap;  // [P][LE][cap] layout
+            ptrs[0 * nb + i] = (void*)(in + row * D);                    // A1: tokens
+            ptrs[1 * nb + i] = (void*)(asHalf(dW1) + el * D * F);         // B1: W1[el]
+            ptrs[2 * nb + i] = (void*)(dHidden + row * F);                // C1: hidden
+            ptrs[3 * nb + i] = (void*)(asHalf(dHiddenAct) + row * F);     // A2: GELU(hidden)
+            ptrs[4 * nb + i] = (void*)(asHalf(dW2) + el * F * D);         // B2: W2[el]
+            ptrs[5 * nb + i] = (void*)(dExpertOut + row * D);             // C2: expert out
+        }
+    }
+    CUDA_CHECK(cudaMalloc(&dBatchPtrs, 6 * nb * sizeof(void*)));
+    CUDA_CHECK(cudaMemcpy(dBatchPtrs, ptrs.data(), 6 * nb * sizeof(void*), cudaMemcpyHostToDevice));
 }
 
 void CudaMoE::forward() {
@@ -258,8 +351,8 @@ void CudaMoE::orderTokensByExpert() {
     const size_t slots = numSlots;
 
     // 2. Dispatch into the [E, cap, D] buffer. Empty slots must read as -1 / zero rows.
-    CUDA_CHECK(cudaMemset(dSlotToken, 0xff, slots * sizeof(int32_t)));  // all bytes 0xff = -1
-    CUDA_CHECK(cudaMemset(dTokensByExpert, 0, slots * D * sizeof(uint16_t)));
+    CUDA_CHECK(cudaMemset(dSlotToken, 0xff, slots * sizeof(int32_t)));  // initialize slotToken with -1
+    CUDA_CHECK(cudaMemset(dTokensByExpert, 0, slots * D * sizeof(uint16_t))); // initialize TokensByExpert to 0
     CUDA_CHECK(cudaMemset(dCursor, 0, E * sizeof(int32_t)));  // every forward() starts with empty experts
     kernelDispatch<<<blocks(N), kBlock>>>(N, D, E, cap, dIndices, asHalf(dX), dCursor, dSlotToken,
                                           asHalf(dTokensByExpert));
@@ -268,29 +361,20 @@ void CudaMoE::orderTokensByExpert() {
 }
 
 void CudaMoE::expertCompute() {
-    const int D = cfg.d_model, F = cfg.d_ff, cap = cfg.cap, LE = numLocalExperts;
+    const int D = cfg.d_model, F = cfg.d_ff, cap = cfg.cap;
     const size_t rows = numRecvSlots;
 
     // 3. Expert FFNs: GELU(in * W1[e]) * W2[e], on all cap rows of each expert
     // Each rank (numSrcBlocks) sends cap * LE tokens (padded for empty slots)
-    const __half* in = asHalf(expertParallel ? dRecvTokens : dTokensByExpert);
-    for (int el = 0; el < LE; el++) {// for each of the local experts on this GPU
-       for (int s = 0; s < numSrcBlocks; s++)  { // for each rank that we are receiving tokens from (For EP, its just the number of ranks)
-            const size_t row = ((size_t)s * LE + el) * cap; 
-            // gemmRowMajor(handle, M, N, K, type, A, B, C) computes C[MxN] = A[MxK] * B[KxN]
-            gemmRowMajor(cublas, cap, F, D, CUDA_R_16F, in + row * D,
-                         asHalf(dW1) + (size_t)el * D * F, dHidden + row * F); // finds the weights of the relevant local expert (all local experts' weights are stored in offsets of dW)
-        }
-    }
+    // updated: one batched GEMM per layer instead of numSrcBlocks * LE separate
+    // gemmRowMajor calls. Batch entry i = (local expert el, source block s); its
+    // A/B/C pointers were built in setup() (see dBatchPtrs in moe.h).
+    const size_t nb = numBatches;
+    void* const* p = dBatchPtrs;
+    gemmBatchedRowMajor(cublas, cap, F, D, CUDA_R_16F, p + 0 * nb, p + 1 * nb, p + 2 * nb, numBatches);
     kernelGelu<<<blocks(rows * F), kBlock>>>(rows * F, dHidden, asHalf(dHiddenAct));
     CUDA_CHECK(cudaGetLastError());
-    for (int el = 0; el < LE; el++){
-        for (int s = 0; s < numSrcBlocks; s++) {
-            const size_t row = ((size_t)s * LE + el) * cap;
-            gemmRowMajor(cublas, cap, D, F, CUDA_R_16F, asHalf(dHiddenAct) + row * F,
-                         asHalf(dW2) + (size_t)el * F * D, dExpertOut + row * D);
-        }
-    }
+    gemmBatchedRowMajor(cublas, cap, D, F, CUDA_R_16F, p + 3 * nb, p + 4 * nb, p + 5 * nb, numBatches);
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 
