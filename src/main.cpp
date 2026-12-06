@@ -541,7 +541,7 @@ int main(int argc, char** argv) {
 
     if (execution_mode == 't') {
         // to be implemented
-        Results moe_results = tensor_execution_mode_helper(data, rank, size);
+        Results moe_results = tensor_execution_mode_helper(data, rank, size, usingGHC);
         bool checker_result;
         int checker_int;
         if (rank == 0) {
