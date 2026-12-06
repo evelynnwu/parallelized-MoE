@@ -19,7 +19,8 @@ public:
     // [first_expert, first_expert + num_experts), and cap is sized for the
     // largest token slice, ceil(N / P), so every rank agrees on it.
     void setup(const MoEData& data, int this_gpu_first_token, int this_gpu_num_tokens, int this_gpu_rank,
-               int this_gpu_first_expert = 0, int this_gpu_num_experts = 0, int ep_ranks = 0);
+               int this_gpu_first_expert = 0, int this_gpu_num_experts = 0, int ep_ranks = 0,
+               int this_gpu_slice_start = 0, int this_gpu_within_slice_count = 0);
 
     // router -> dispatch -> expert FFNs -> combine. Returns once the GPU is done.
     // Single GPU and DP only; EP calls the stages itself with MPI in between.
@@ -47,6 +48,7 @@ public:
     void* recvTokensBuf()  { return dRecvTokens; }   // tokens for my experts
     void* sendResultsBuf() { return dSendResults; }  // my experts' results, back to token ranks
     void* recvResultsBuf() { return dRecvResults; }  // results for my tokens
+    void* outputBuf()      { return dY; } // does the all-reduce for dY in place
 
     // Copy results back for checking. indices/weights are [N], y is [N, d_model].
     void getRouting(int32_t* indices, float* weights);
