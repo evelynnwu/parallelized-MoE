@@ -28,7 +28,7 @@ public:
     // The stages of forward().
     void route();                // dIndices, dWeights
     void orderTokensByExpert();  // dTokensByExpert, dSlotToken
-    void expertCompute();        // dTokensByExpert (or dRecvTokens under EP) -> dExpertOut
+    void expertCompute();        // dTokensByExpert -> dExpertOut (EP: dRecvTokens -> dSendResults)
     void combine();              // dExpertOut (or dRecvResults under EP) -> dY
 
     // EP exchange through the host (works with MPI that is not CUDA-aware).
@@ -36,7 +36,7 @@ public:
     // one contiguous block. Receive side is [P][local experts][cap, d_model].
     void getSendTokens(uint16_t* x);        // dTokensByExpert -> host, sendSlots() rows
     void setRecvTokens(const uint16_t* x);  // host -> dRecvTokens,  recvSlots() rows
-    void getSendResults(float* y);          // dExpertOut -> host,   recvSlots() rows
+    void getSendResults(float* y);          // dSendResults -> host, recvSlots() rows
     void setRecvResults(const float* y);    // host -> dRecvResults, sendSlots() rows
     int cap() const { return cfg.cap; }
     size_t sendSlots() const { return numSlots; }
@@ -45,7 +45,7 @@ public:
     // EP exchange straight from GPU memory (CUDA-aware MPI, e.g. Delta).
     void* sendTokensBuf()  { return dTokensByExpert; }  // my tokens, out to expert ranks
     void* recvTokensBuf()  { return dRecvTokens; }   // tokens for my experts
-    void* sendResultsBuf() { return dExpertOut; }    // my experts' results, back to token ranks
+    void* sendResultsBuf() { return dSendResults; }  // my experts' results, back to token ranks
     void* recvResultsBuf() { return dRecvResults; }  // results for my tokens
 
     // Copy results back for checking. indices/weights are [N], y is [N, d_model].
@@ -85,16 +85,21 @@ private:
     uint16_t* dTokensByExpert = nullptr;  // [E * cap, d_model]  fp16, zero rows for empty slots
 
     // Expert FFNs, numRecvSlots rows (= E * cap without EP)
-    uint16_t* dRecvTokens = nullptr;   // [recv slots, d_model]  fp16, EP only: rows other ranks sent here
+    // Two row orders show up here:
+    //   by rank   [P][LE][cap]  what MPI sends and receives
+    //   by expert [LE][P][cap]  what the GEMMs need (each expert's rows together)
+    // Under EP, expertCompute() copies between the two.
+    uint16_t* dRecvTokens = nullptr;   // [recv slots, d_model]  fp16, EP only: tokens other ranks sent here, by rank
+    uint16_t* dExpertIn = nullptr;     // [recv slots, d_model]  fp16, EP only: dRecvTokens reordered by expert
     float*    dHidden = nullptr;       // [recv slots, d_ff]     x * W1, fp32
     uint16_t* dHiddenAct = nullptr;    // [recv slots, d_ff]     GELU(hidden), fp16 input to W2
-    float*    dExpertOut = nullptr;    // [recv slots, d_model]  fp32
+    float*    dExpertOut = nullptr;    // [recv slots, d_model]  fp32, by expert
+    float*    dSendResults = nullptr;  // [recv slots, d_model]  fp32, EP only: dExpertOut reordered by rank, to send back
     float*    dRecvResults = nullptr;  // [E * cap, d_model]     fp32, EP only: my tokens' rows, sent back
 
-    // updated: batched expert GEMMs. In the batch, we have one entry per (source block, local
-    // expert), numBatches = numSrcBlocks * numLocalExperts. dBatchPtrs is a device
-    // array of 6 * numBatches pointers into the buffers above, built once in
-    // setup(): [A1 | B1 | C1 | A2 | B2 | C2], each numBatches long.
+    // Batched expert GEMMs: one GEMM per local expert (numBatches =
+    // numLocalExperts). dBatchPtrs is a GPU array of 6 * numBatches pointers
+    // (A1 | B1 | C1 | A2 | B2 | C2), built once in setup().
     int    numBatches = 0;
     void** dBatchPtrs = nullptr;
 

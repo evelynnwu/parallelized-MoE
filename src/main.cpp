@@ -7,7 +7,8 @@
 //
 //   dX --route + orderTokensByExpert--> dTokensByExpert   my tokens, [E][cap]
 //      --MPI_Alltoallv (tokens)-------> dRecvTokens       tokens for my experts, [P][LE][cap]
-//      --expertCompute----------------> dExpertOut        same layout as dRecvTokens
+//      --expertCompute----------------> dSendResults      results, same [P][LE][cap] order as dRecvTokens
+//                                                          (reordered by expert inside for the GEMMs)
 //      --MPI_Alltoallv (results)------> dRecvResults      results for my tokens, [E][cap]
 //      --combine----------------------> dY                [N, d_model], token order
 //

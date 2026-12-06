@@ -205,9 +205,11 @@ CudaMoE::~CudaMoE() {
     cudaFree(dSlotToken);
     cudaFree(dTokensByExpert);
     cudaFree(dRecvTokens);
+    cudaFree(dExpertIn);
     cudaFree(dHidden);
     cudaFree(dHiddenAct);
     cudaFree(dExpertOut);
+    cudaFree(dSendResults);
     cudaFree(dRecvResults);
     cudaFree(dY);
     cudaFree(dBatchPtrs);  
@@ -281,6 +283,8 @@ void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_
     CUDA_CHECK(cudaMalloc(&dY, N * D * sizeof(float)));
     if (expertParallel) {
         CUDA_CHECK(cudaMalloc(&dRecvTokens, rows * D * sizeof(uint16_t)));
+        CUDA_CHECK(cudaMalloc(&dExpertIn, rows * D * sizeof(uint16_t)));
+        CUDA_CHECK(cudaMalloc(&dSendResults, rows * D * sizeof(float)));
         CUDA_CHECK(cudaMalloc(&dRecvResults, slots * D * sizeof(float)));
     }
 
@@ -296,34 +300,32 @@ void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_
     kernelHalfToFloat<<<blocks(N * D), kBlock>>>(N * D, asHalf(dX), dXfloat);
     CUDA_CHECK(cudaGetLastError());
 
-    // updated: pointers for the batched expert GEMMs. Buffers never move after
-    // this point, so these are the same offsets the old per-GEMM loop computed,
-    // worked out once instead of every forward().
+    // Pointers for the batched expert GEMMs, worked out once here since the
+    // buffers never move.
     //
-    // ptrs is 6 sections of nb = numSrcBlocks * LE addresses: A1 | B1 | C1 | A2 | B2 | C2.
-    // Entry i = el * numSrcBlocks + s is one GEMM: local expert el's cap rows that
-    // came from source rank s. Each address is where that matrix starts:
-    //   A1[i]  expert el's cap token rows from rank s   (in dTokensByExpert / dRecvTokens)
-    //   B1[i]  expert el's W1                            (same for every s)
-    //   C1[i]  where those cap rows' W1 output goes      (in dHidden)
-    //   A2/B2/C2 are the same for the W2 GEMM.
-    // EP with P = 4: A1[0..3] = expert 0's rows from ranks 0..3, A1[4..7] = expert 1's, ...
-    // Single GPU / DP (numSrcBlocks = 1): i = el, so A1[i] = expert i's cap rows.
-    numBatches = numSrcBlocks * numLocalExperts;
-    const size_t nb = numBatches, cap = cfg.cap;
-    const __half* in = asHalf(expertParallel ? dRecvTokens : dTokensByExpert);
+    // One GEMM per local expert. Each GEMM multiplies all of that expert's
+    // token rows (cap from each of the P ranks, so M = P * cap rows) by the
+    // expert's weights. Example, EP with P = 4 and cap = 10: expert 0's GEMM
+    // takes 40 rows, 10 from each rank. Without EP, P = 1 and M = cap.
+    //
+    // This only works because each expert's M rows sit next to each other.
+    // expertCompute() makes sure of that under EP (see the copy there).
+    //
+    // ptrs holds 6 lists, each with one pointer per expert:
+    //   A1  the expert's token rows      B1  its W1      C1  where W1's output goes
+    //   A2  GELU of that output          B2  its W2      C2  where W2's output goes
+    numBatches = numLocalExperts;
+    const size_t nb = numBatches, M = (size_t)numSrcBlocks * cfg.cap;
+    const __half* in = asHalf(expertParallel ? dExpertIn : dTokensByExpert);
     std::vector<void*> ptrs(6 * nb);
     for (size_t el = 0; el < LE; el++) {
-        for (size_t s = 0; s < (size_t)numSrcBlocks; s++) {
-            const size_t i = el * numSrcBlocks + s;
-            const size_t row = (s * LE + el) * cap;  // [P][LE][cap] layout
-            ptrs[0 * nb + i] = (void*)(in + row * D);                    // A1: tokens
-            ptrs[1 * nb + i] = (void*)(asHalf(dW1) + el * D * F);         // B1: W1[el]
-            ptrs[2 * nb + i] = (void*)(dHidden + row * F);                // C1: hidden
-            ptrs[3 * nb + i] = (void*)(asHalf(dHiddenAct) + row * F);     // A2: GELU(hidden)
-            ptrs[4 * nb + i] = (void*)(asHalf(dW2) + el * F * D);         // B2: W2[el]
-            ptrs[5 * nb + i] = (void*)(dExpertOut + row * D);             // C2: expert out
-        }
+        const size_t row = el * M;  // expert el's rows start here
+        ptrs[0 * nb + el] = (void*)(in + row * D);                    // A1: tokens
+        ptrs[1 * nb + el] = (void*)(asHalf(dW1) + el * D * F);         // B1: W1[el]
+        ptrs[2 * nb + el] = (void*)(dHidden + row * F);                // C1: hidden
+        ptrs[3 * nb + el] = (void*)(asHalf(dHiddenAct) + row * F);     // A2: GELU(hidden)
+        ptrs[4 * nb + el] = (void*)(asHalf(dW2) + el * F * D);         // B2: W2[el]
+        ptrs[5 * nb + el] = (void*)(dExpertOut + row * D);             // C2: expert out
     }
     CUDA_CHECK(cudaMalloc(&dBatchPtrs, 6 * nb * sizeof(void*)));
     CUDA_CHECK(cudaMemcpy(dBatchPtrs, ptrs.data(), 6 * nb * sizeof(void*), cudaMemcpyHostToDevice));
@@ -361,20 +363,48 @@ void CudaMoE::orderTokensByExpert() {
 }
 
 void CudaMoE::expertCompute() {
-    const int D = cfg.d_model, F = cfg.d_ff, cap = cfg.cap;
-    const size_t rows = numRecvSlots;
+    const int D = cfg.d_model, F = cfg.d_ff;
+    const size_t rows = numRecvSlots, P = numSrcBlocks, LE = numLocalExperts, cap = cfg.cap;
+    const int M = (int)(P * cap);  // rows per expert: cap from each of the P ranks
 
-    // 3. Expert FFNs: GELU(in * W1[e]) * W2[e], on all cap rows of each expert
-    // Each rank (numSrcBlocks) sends cap * LE tokens (padded for empty slots)
-    // updated: one batched GEMM per layer instead of numSrcBlocks * LE separate
-    // gemmRowMajor calls. Batch entry i = (local expert el, source block s); its
-    // A/B/C pointers were built in setup() (see dBatchPtrs in moe.h).
+    // EP: reorder the received tokens so each expert's rows are together.
+    //
+    // MPI delivers them grouped by sending rank:
+    //   [rank 0: e0 e1 e2 ...][rank 1: e0 e1 e2 ...] ...
+    // We want them grouped by expert, so each expert is one block for one GEMM:
+    //   [e0: rank 0, rank 1, ...][e1: rank 0, rank 1, ...] ...
+    //
+    // Each piece (one rank's cap rows for one expert) is blk bytes. For each
+    // rank s, one cudaMemcpy2D copies its LE pieces, which sit next to each
+    // other in dRecvTokens, into slot s of each expert's block in dExpertIn
+    // (pieces P * blk apart).
+    if (expertParallel) {
+        const size_t blk = cap * D * sizeof(uint16_t);
+        for (size_t s = 0; s < P; s++)
+            CUDA_CHECK(cudaMemcpy2DAsync(dExpertIn + s * cap * D, P * blk,       // to:   slot s, every P pieces
+                                         dRecvTokens + s * LE * cap * D, blk,    // from: rank s's pieces, in a row
+                                         blk, LE, cudaMemcpyDeviceToDevice));     // LE pieces of blk bytes
+    }
+
+    // 3. Expert FFNs: GELU(tokens * W1) * W2 for each expert, one GEMM per
+    // expert for each of W1 and W2, all launched in one batched call.
     const size_t nb = numBatches;
     void* const* p = dBatchPtrs;
-    gemmBatchedRowMajor(cublas, cap, F, D, CUDA_R_16F, p + 0 * nb, p + 1 * nb, p + 2 * nb, numBatches);
+    gemmBatchedRowMajor(cublas, M, F, D, CUDA_R_16F, p + 0 * nb, p + 1 * nb, p + 2 * nb, numBatches);
     kernelGelu<<<blocks(rows * F), kBlock>>>(rows * F, dHidden, asHalf(dHiddenAct));
     CUDA_CHECK(cudaGetLastError());
-    gemmBatchedRowMajor(cublas, cap, D, F, CUDA_R_16F, p + 3 * nb, p + 4 * nb, p + 5 * nb, numBatches);
+    gemmBatchedRowMajor(cublas, M, D, F, CUDA_R_16F, p + 3 * nb, p + 4 * nb, p + 5 * nb, numBatches);
+
+    // EP: undo the reorder for the results. The results go back to the rank
+    // that sent each token, so MPI needs them grouped by rank again. Same copy
+    // as above with "to" and "from" swapped (and fp32 instead of fp16).
+    if (expertParallel) {
+        const size_t blk = cap * D * sizeof(float);
+        for (size_t s = 0; s < P; s++)
+            CUDA_CHECK(cudaMemcpy2DAsync(dSendResults + s * LE * cap * D, blk,  // to:   rank s's pieces, in a row
+                                         dExpertOut + s * cap * D, P * blk,     // from: slot s, every P pieces
+                                         blk, LE, cudaMemcpyDeviceToDevice));
+    }
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 
@@ -403,7 +433,7 @@ void CudaMoE::setRecvTokens(const uint16_t* x) {
 }
 
 void CudaMoE::getSendResults(float* y) {
-    CUDA_CHECK(cudaMemcpy(y, dExpertOut, numRecvSlots * cfg.d_model * sizeof(float),
+    CUDA_CHECK(cudaMemcpy(y, dSendResults, numRecvSlots * cfg.d_model * sizeof(float),
                           cudaMemcpyDeviceToHost));
 }
 
