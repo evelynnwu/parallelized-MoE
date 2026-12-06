@@ -52,35 +52,65 @@ __global__ void kernelRouter(int N, int E, const float* rawLogits, const float* 
     weights[t] = expf(logits[best] - logits[best]) / sum; 
 }
 
-// Dispatch: copies each token's row into its expert's block of slots. One thread
-// per token. Token t takes the next free position in its expert with atomicAdd,
-// so positions are unique but in arbitrary order (not token order): with drops,
+// Dispatch puts each token's row into its expert's block of slots, in two kernels:
+//   1. kernelAssignSlots: one thread per token, claims the token's slot.
+//   2. kernelCopyToSlots: one thread per value of each token, copies the values.
+//
+// Why two kernels: if one thread copied a whole token, the 32 threads of a warp
+// would each read a different token's row, so every load touches 32 different
+// memory chunks. With one thread per value, neighboring threads read
+// neighboring values of the same token, so their loads are coalesced.
+//
+// Dispatch, step 1: claim each token's slot. One thread per token.
+// Token t takes the next free position in its expert with atomicAdd, so
+// positions are unique but in arbitrary order (not token order): with drops,
 // which tokens are kept differs from the reference.
-// Tokens with position >= cap are dropped. Empty slots are already -1 / zero.
+// Tokens with position >= cap are dropped. Empty slots are already -1.
 //
 // Inputs:
-//   N, D, E, cap  tokens on this GPU, d_model, number of experts, slots per expert
-//   indices       [N]    int32  expert of each token (from kernelRouter)
-//   x             [N, D] fp16   token rows
+//   N, cap     tokens on this GPU, slots per expert
+//   indices    [N]   int32  expert of each token (from kernelRouter)
 // In/out:
-//   cursor        [E]    int32  must be 0 on entry; after: # tokens routed to e 
+//   cursor     [E]   int32  must be 0 on entry; after: # tokens routed to e
 // Outputs:
-//   slotToken     [E * cap]    int32  identifies the token in each slot (slot = e * cap + pos), -1 if empty
-//   expertIn      [E * cap, D] fp16   token (the actual d-dim token) rows grouped by expert (dTokensByExpert)
-__global__ void kernelDispatch(int N, int D, int E, int cap, const int32_t* indices,
-                               const __half* x, int32_t* cursor, int32_t* slotToken, __half* expertIn) {
+//   tokenSlot  [N]          int32  slot each token goes to, -1 if dropped (read by step 2)
+//   slotToken  [E * cap]    int32  token in each slot (slot = e * cap + pos), -1 if empty
+__global__ void kernelAssignSlots(int N, int cap, const int32_t* indices, int32_t* cursor,
+                                  int32_t* tokenSlot, int32_t* slotToken) {
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= N) return;
 
     int e = indices[t];
     int pos = atomicAdd(&cursor[e], 1);  // old value, so each token gets its own position
-    if (pos >= cap) return;              // expert full: drop
+    if (pos >= cap) {                    // expert full: drop
+        tokenSlot[t] = -1;
+        return;
+    }
 
     int slot = e * cap + pos;
+    tokenSlot[t] = slot;
     slotToken[slot] = t;
-    for (int k = 0; k < D; k++) {
-        expertIn[(size_t)slot * D + k] = x[(size_t)t * D + k];
-    }
+}
+
+// Dispatch, step 2: copy each token's values into its slot. One thread per
+// value: blockIdx.y picks the token, and the threads of a block cover
+// neighboring values (columns) of that token.
+// Rows of empty slots are left as they are (not zeroed): combine skips them.
+//
+// Inputs:
+//   D          d_model
+//   tokenSlot  [N]          int32  slot of each token, -1 if dropped (from step 1)
+//   x          [N, D]       fp16   token rows
+// Outputs:
+//   expertIn   [E * cap, D] fp16   token rows grouped by expert (dTokensByExpert)
+__global__ void kernelCopyToSlots(int D, const int32_t* tokenSlot, const __half* x, __half* expertIn) {
+    int t = blockIdx.y;
+    int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= D) return;
+
+    int slot = tokenSlot[t];
+    if (slot < 0) return;  // dropped
+    expertIn[(size_t)slot * D + k] = x[(size_t)t * D + k];
 }
 
 // fp16 -> fp32 copy. One thread per element: out[i] = float(in[i]). Used once in
@@ -121,7 +151,7 @@ __global__ void kernelGelu(size_t n, const float* in, __half* out) {
 //
 // Inputs:
 //   numSlots, D  E * cap slots, d_model
-//   slotToken    [E * cap]    int32  token in each slot, -1 if empty (from kernelDispatch)
+//   slotToken    [E * cap]    int32  token in each slot, -1 if empty (from kernelAssignSlots)
 //   weights      [N]          fp32   gate weight of each token (from kernelRouter)
 //   expertOut    [E * cap, D] fp32   expert output rows in slot order
 //                                    (dExpertOut, or dRecvResults under EP)
@@ -203,6 +233,7 @@ CudaMoE::~CudaMoE() {
     cudaFree(dWeights);
     cudaFree(dCursor);
     cudaFree(dSlotToken);
+    cudaFree(dTokenSlot);
     cudaFree(dTokensByExpert);
     cudaFree(dRecvTokens);
     cudaFree(dExpertIn);
@@ -276,6 +307,7 @@ void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_
     CUDA_CHECK(cudaMalloc(&dWeights, N * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&dCursor, E * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dSlotToken, slots * sizeof(int32_t)));
+    CUDA_CHECK(cudaMalloc(&dTokenSlot, N * sizeof(int32_t)));
     CUDA_CHECK(cudaMalloc(&dTokensByExpert, slots * D * sizeof(uint16_t)));
     CUDA_CHECK(cudaMalloc(&dHidden, rows * F * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&dHiddenAct, rows * F * sizeof(uint16_t)));
@@ -352,12 +384,17 @@ void CudaMoE::orderTokensByExpert() {
     const int N = cfg.N, D = cfg.d_model, E = cfg.E, cap = cfg.cap;
     const size_t slots = numSlots;
 
-    // 2. Dispatch into the [E, cap, D] buffer. Empty slots must read as -1 / zero rows.
+    // 2. Dispatch into the [E, cap, D] buffer.
+    //    Empty slots are marked -1 in slotToken. We don't zero their rows in
+    //    dTokensByExpert: whatever is left there from the last pass never
+    //    reaches the output, because combine skips slots marked -1 (and each
+    //    GEMM row is computed on its own, so it can't affect other rows).
     CUDA_CHECK(cudaMemset(dSlotToken, 0xff, slots * sizeof(int32_t)));  // initialize slotToken with -1
-    CUDA_CHECK(cudaMemset(dTokensByExpert, 0, slots * D * sizeof(uint16_t))); // initialize TokensByExpert to 0
     CUDA_CHECK(cudaMemset(dCursor, 0, E * sizeof(int32_t)));  // every forward() starts with empty experts
-    kernelDispatch<<<blocks(N), kBlock>>>(N, D, E, cap, dIndices, asHalf(dX), dCursor, dSlotToken,
-                                          asHalf(dTokensByExpert));
+    kernelAssignSlots<<<blocks(N), kBlock>>>(N, cap, dIndices, dCursor, dTokenSlot, dSlotToken);
+    CUDA_CHECK(cudaGetLastError());
+    const dim3 copyGrid(blocks(D), N);  // y: one token per row of blocks, x: enough blocks to cover its D values
+    kernelCopyToSlots<<<copyGrid, kBlock>>>(D, dTokenSlot, asHalf(dX), asHalf(dTokensByExpert));
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaDeviceSynchronize());
 }

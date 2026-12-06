@@ -82,7 +82,8 @@ private:
     // Dispatch, fixed-capacity layout: slot = e * cap + (position within expert e)
     int32_t*  dCursor = nullptr;     // [E]                 next free position per expert; after dispatch, tokens routed to e
     int32_t*  dSlotToken = nullptr;  // [E * cap]           token in each slot, -1 if empty
-    uint16_t* dTokensByExpert = nullptr;  // [E * cap, d_model]  fp16, zero rows for empty slots
+    int32_t*  dTokenSlot = nullptr;  // [N]                 slot of each token, -1 if dropped (slotToken's reverse)
+    uint16_t* dTokensByExpert = nullptr;  // [E * cap, d_model]  fp16, empty slots' rows hold leftovers (never read)
 
     // Expert FFNs, numRecvSlots rows (= E * cap without EP)
     // Two row orders show up here:
