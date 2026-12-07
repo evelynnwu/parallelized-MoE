@@ -30,7 +30,7 @@ public:
     void sync();
 
     // The stages of forward().
-    void route();                // dIndices, dWeights
+    void route(int first = 0, int count = -1);                // dIndices, dWeights
     void orderTokensByExpert();  // dTokensByExpert, dSlotToken
     void expertCompute();        // dTokensByExpert -> dExpertOut (EP: dRecvTokens -> dSendResults)
     void combine();              // dExpertOut (or dRecvResults under EP) -> dY
@@ -52,9 +52,12 @@ public:
     void* sendResultsBuf() { return dSendResults; }  // my experts' results, back to token ranks
     void* recvResultsBuf() { return dRecvResults; }  // results for my tokens
     void* outputBuf()      { return dY; } // does the all-reduce for dY in place
+    void* indicesBuf()     { return dIndices; }
+    void* weightsBuf()     { return dWeights; }
 
     // Copy results back for checking. indices/weights are [N], y is [N, d_model].
     void getRouting(int32_t* indices, float* weights);
+    void setRouting(int32_t* indices, float* weights);
     void getOutput(float* y);
 
 private:

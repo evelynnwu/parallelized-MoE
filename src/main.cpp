@@ -110,11 +110,14 @@ static Results tensor_execution_mode_helper(const MoEData& data, int rank, int s
     }
 
     std::vector<int> receive_counts(size), y_displs(size);
+    std::vector<int> route_counts(size), route_displs(size);
     int token_base = N / size;
     int token_rem = N % size;
     int token_offset = 0;
     for (int r = 0; r < size; r++) {
         int tokens = token_base + ((r < token_rem) ? 1 : 0);
+        route_counts[r] = tokens;
+        route_displs[r] = token_offset;
         receive_counts[r] = tokens * D;
         y_displs[r] = token_offset * D;
         token_offset += tokens;
@@ -127,12 +130,46 @@ static Results tensor_execution_mode_helper(const MoEData& data, int rank, int s
     std::vector<float> y_host;
     if (usingGHC) y_host.resize((size_t)y_count);
 
+    std::vector<int32_t> idx_host;
+    std::vector<float> w_host;
+    if (usingGHC) {
+        idx_host.resize(N);
+        w_host.resize(N);
+    }
+
     // timing variables
-    double t_compute = 0.0, t_reduce_scatter = 0;
+    double t_compute = 0.0, t_reduce_scatter = 0, t_route = 0.0, t_allgather = 0.0;
 
     auto forward_tp = [&]() {
         double t0 = MPI_Wtime();
-        moe.forward();
+        moe.route(route_displs[rank], route_counts[rank]);
+        moe.sync();
+        t_route += MPI_Wtime() - t0;
+
+        // share the routing info so all ranks have it instead of recomputing
+        t0 = MPI_Wtime();
+        if (usingGHC) {
+            moe.getRouting(idx_host.data(), w_host.data());
+            MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL, idx_host.data(),
+                           route_counts.data(), route_displs.data(), MPI_INT32_T, MPI_COMM_WORLD);
+            MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL, w_host.data(),
+                           route_counts.data(), route_displs.data(), MPI_FLOAT, MPI_COMM_WORLD);
+            moe.setRouting(idx_host.data(), w_host.data());
+        }
+        else {
+            MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL, moe.indicesBuf(),
+                           route_counts.data(), route_displs.data(), MPI_INT32_T, MPI_COMM_WORLD);
+            MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL, moe.weightsBuf(),
+                           route_counts.data(), route_displs.data(), MPI_FLOAT, MPI_COMM_WORLD);
+        }
+        t_allgather += MPI_Wtime() - t0;
+
+        // everything that's done after routing, on all N tokens
+        t0 = MPI_Wtime();
+        moe.orderTokensByExpert();
+        moe.expertCompute();
+        moe.combine();
+        moe.sync();
         t_compute += MPI_Wtime() - t0;
 
         t0 = MPI_Wtime();
@@ -149,6 +186,8 @@ static Results tensor_execution_mode_helper(const MoEData& data, int rank, int s
     forward_tp();
     t_compute = 0;
     t_reduce_scatter = 0;
+    t_allgather = 0;
+    t_route = 0;
 
     // Step 4: Timing across multiple iterations
     const int iters = 10;
@@ -166,7 +205,8 @@ static Results tensor_execution_mode_helper(const MoEData& data, int rank, int s
 
     print_per_rank("compute", t_compute, iters, rank, size);
     print_per_rank("reduce_scatter", t_reduce_scatter, iters, rank, size);
-
+    print_per_rank("route", t_route, iters, rank, size);
+    print_per_rank("allgather", t_allgather, iters, rank, size);
 
     std::vector<float> local_buf;
     float* my_slice = y_host.data();
