@@ -109,14 +109,26 @@ static Results tensor_execution_mode_helper(const MoEData& data, int rank, int s
                 size, F, ff_base, ff_base + ((ff_rem > 0) ? 1 : 0));
     }
 
-    // -H: for GHC multi-node runs, all-reduce through host memory
+    std::vector<int> receive_counts(size), y_displs(size);
+    int token_base = N / size;
+    int token_rem = N % size;
+    int token_offset = 0;
+    for (int r = 0; r < size; r++) {
+        int tokens = token_base + ((r < token_rem) ? 1 : 0);
+        receive_counts[r] = tokens * D;
+        y_displs[r] = token_offset * D;
+        token_offset += tokens;
+    }
+    int my_y_count = receive_counts[rank];
+
+    // -H: for GHC multi-node runs, reduce-scatter through host memory
     // otherwise MPI computes dY sum on the GPU
     int y_count = N * D;
     std::vector<float> y_host;
     if (usingGHC) y_host.resize((size_t)y_count);
 
     // timing variables
-    double t_compute = 0.0, t_allreduce = 0;
+    double t_compute = 0.0, t_reduce_scatter = 0;
 
     auto forward_tp = [&]() {
         double t0 = MPI_Wtime();
@@ -126,17 +138,17 @@ static Results tensor_execution_mode_helper(const MoEData& data, int rank, int s
         t0 = MPI_Wtime();
         if (usingGHC) {
             moe.getOutput(y_host.data());
-            MPI_Allreduce(MPI_IN_PLACE, y_host.data(), y_count, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
+            MPI_Reduce_scatter(MPI_IN_PLACE, y_host.data(), receive_counts.data(), MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
         }
         else {
-            MPI_Allreduce(MPI_IN_PLACE, moe.outputBuf(), y_count, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
+            MPI_Reduce_scatter(MPI_IN_PLACE, moe.outputBuf(), receive_counts.data(), MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
         }
-        t_allreduce += MPI_Wtime() - t0;
+        t_reduce_scatter += MPI_Wtime() - t0;
     };
     
     forward_tp();
     t_compute = 0;
-    t_allreduce = 0;
+    t_reduce_scatter = 0;
 
     // Step 4: Timing across multiple iterations
     const int iters = 10;
@@ -153,22 +165,26 @@ static Results tensor_execution_mode_helper(const MoEData& data, int rank, int s
     if (rank == 0) printf("forward pass: %.3f ms slowest rank, %.3f ms fastest rank\n", max_ms, min_ms);
 
     print_per_rank("compute", t_compute, iters, rank, size);
-    print_per_rank("allreduce", t_allreduce, iters, rank, size);
+    print_per_rank("reduce_scatter", t_reduce_scatter, iters, rank, size);
 
-    // Step 5: Results. Due to the allreduce in the forward_tp helper, every rank should have the complete output
+
+    std::vector<float> local_buf;
+    float* my_slice = y_host.data();
+    if (!usingGHC) {
+        local_buf.resize((size_t)y_count);
+        moe.getOutput(local_buf.data());
+        my_slice = local_buf.data();
+    }
+
     Results moe_results;
     if (rank == 0) {
         moe_results.indices.resize(N);
         moe_results.weights.resize(N);
+        moe_results.y.resize((size_t)y_count);
         moe.getRouting(moe_results.indices.data(), moe_results.weights.data());
-        if (usingGHC) {
-            moe_results.y = y_host;
-        }
-        else {
-            moe_results.y.resize((size_t)y_count);
-            moe.getOutput(moe_results.y.data());
-        }
     }
+    MPI_Gatherv(my_slice, my_y_count, MPI_FLOAT, moe_results.y.data(),
+                receive_counts.data(), y_displs.data(), MPI_FLOAT, 0, MPI_COMM_WORLD);
 
     moe_results.forward_time = max_ms;
     return moe_results;
