@@ -381,6 +381,11 @@ void CudaMoE::forward() {
     orderTokensByExpert();
     expertCompute();
     combine();
+    sync();
+}
+
+void CudaMoE::sync() {
+    CUDA_CHECK(cudaDeviceSynchronize());
 }
 
 void CudaMoE::route() {
@@ -409,7 +414,6 @@ void CudaMoE::orderTokensByExpert() {
     const dim3 copyGrid(blocks(D), N);  // y: one token per row of blocks, x: enough blocks to cover its D values
     kernelCopyToSlots<<<copyGrid, kBlock>>>(D, dTokenSlot, asHalf(dX), asHalf(dTokensByExpert));
     CUDA_CHECK(cudaGetLastError());
-    CUDA_CHECK(cudaDeviceSynchronize());
 }
 
 void CudaMoE::expertCompute() {
@@ -455,7 +459,6 @@ void CudaMoE::expertCompute() {
                                          dExpertOut + s * cap * D, P * blk,     // from: slot s, every P pieces
                                          blk, LE, cudaMemcpyDeviceToDevice));
     }
-    CUDA_CHECK(cudaDeviceSynchronize());
 }
 
 void CudaMoE::combine() {
@@ -469,7 +472,6 @@ void CudaMoE::combine() {
     kernelCombine<<<blocks(slots * D), kBlock>>>((int)slots, D, dSlotToken, dWeights, out, dY);
     CUDA_CHECK(cudaGetLastError());
 
-    CUDA_CHECK(cudaDeviceSynchronize());
 }
 
 void CudaMoE::getSendTokens(uint16_t* x) {

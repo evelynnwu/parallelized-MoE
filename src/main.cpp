@@ -273,6 +273,7 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
         double t0 = MPI_Wtime();
         moe.route();
         moe.orderTokensByExpert();
+        moe.sync();
         t_dispatch += MPI_Wtime() - t0;
 
         // tokens out to the ranks that own their experts
@@ -286,6 +287,7 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
 
         t0 = MPI_Wtime();
         moe.expertCompute();
+        moe.sync();
         t_experts += MPI_Wtime() - t0;
 
         // results back to the ranks that own the tokens, landing in the original slots
@@ -299,6 +301,7 @@ static Results expert_execution_mode_helper(const MoEData& data, int rank, int s
 
         t0 = MPI_Wtime();
         moe.combine();
+        moe.sync();
         t_combine += MPI_Wtime() - t0;
     };
     forward_ep();  // warmup

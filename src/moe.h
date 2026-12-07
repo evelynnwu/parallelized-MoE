@@ -23,8 +23,11 @@ public:
                int this_gpu_slice_start = 0, int this_gpu_within_slice_count = 0);
 
     // router -> dispatch -> expert FFNs -> combine. Returns once the GPU is done.
-    // Single GPU and DP only; EP calls the stages itself with MPI in between.
+    // Single GPU, DP, and TP only. EP calls the stages itself with MPI in between.
     void forward();
+    
+    // wait for all of the GPU work to finish
+    void sync();
 
     // The stages of forward().
     void route();                // dIndices, dWeights
