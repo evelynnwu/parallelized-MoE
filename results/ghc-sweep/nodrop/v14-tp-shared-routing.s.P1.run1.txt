@@ -1,0 +1,36 @@
+# version=v14-tp-shared-routing commit=c982049 mode=s P=1 run=1
+# data=/tmp/evelynwu/moe/data/nodrop host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:42:40-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+N=512 d_model=64 d_ff=256 E=8 C=8.00 cap=512
+forward: 0.101 ms (avg of 10)
+routing: 0/512 tokens routed differently, max gate weight err 2.38e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+# exit=0

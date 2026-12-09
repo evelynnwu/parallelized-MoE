@@ -1,0 +1,52 @@
+# version=v13-no-stage-syncs commit=29c1dbe mode=e P=1 run=1
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T13:00:28-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+EP: 1 ranks, cap=40 per expert per sending rank, host staging
+forward pass: 15.992 ms slowest rank, 15.992 ms fastest rank
+dispatch  (ms): r0=0.336
+comm_out  (ms): r0=2.952
+experts   (ms): r0=6.304
+comm_back (ms): r0=6.131
+combine   (ms): r0=0.268
+routing: 0/4096 tokens routed differently, max gate weight err 4.17e-07
+output: max abs err 5.71e-01, 137392/4194304 entries outside tolerance
+FAIL
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[3782,1],0]
+  Exit code:    1
+--------------------------------------------------------------------------
+# exit=1

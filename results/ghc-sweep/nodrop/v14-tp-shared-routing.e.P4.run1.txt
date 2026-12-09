@@ -1,0 +1,53 @@
+# version=v14-tp-shared-routing commit=c982049 mode=e P=4 run=1
+# data=/tmp/evelynwu/moe/data/nodrop host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:42:55-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+EP: 4 ranks, cap=128 per expert per sending rank, host staging
+forward pass: 26.998 ms slowest rank, 26.850 ms fastest rank
+dispatch  (ms): r0=0.024 r1=0.027 r2=0.026 r3=0.025
+comm_out  (ms): r0=21.741 r1=22.504 r2=2.257 r3=2.791
+experts   (ms): r0=0.062 r1=0.070 r2=0.064 r3=0.064
+comm_back (ms): r0=5.121 r1=4.358 r2=24.466 r3=23.946
+combine   (ms): r0=0.036 r1=0.038 r2=0.037 r3=0.036
+routing: 0/512 tokens routed differently, max gate weight err 2.38e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+# exit=0

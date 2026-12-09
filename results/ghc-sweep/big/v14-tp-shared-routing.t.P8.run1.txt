@@ -1,0 +1,79 @@
+# version=v14-tp-shared-routing commit=c982049 mode=t P=8 run=1
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:50:23-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+TP: 8 ranks, d_ff=4096 split into 512-512 rows/cols per rank
+forward pass: 150.270 ms slowest rank, 149.871 ms fastest rank
+compute   (ms): r0=1.150 r1=1.151 r2=1.147 r3=1.148 r4=1.150 r5=1.148 r6=1.149 r7=1.150
+reduce_scatter (ms): r0=147.204 r1=145.196 r2=145.819 r3=145.058 r4=145.263 r5=145.469 r6=144.612 r7=145.420
+route     (ms): r0=0.129 r1=0.132 r2=0.130 r3=0.135 r4=0.130 r5=0.131 r6=0.131 r7=0.139
+allgather (ms): r0=1.785 r1=3.454 r2=3.005 r3=3.772 r4=3.688 r5=3.122 r6=4.122 r7=3.425
+routing: 0/4096 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 5.71e-01, 166974/4194304 entries outside tolerance
+FAIL
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[7342,1],6]
+  Exit code:    1
+--------------------------------------------------------------------------
+# exit=1

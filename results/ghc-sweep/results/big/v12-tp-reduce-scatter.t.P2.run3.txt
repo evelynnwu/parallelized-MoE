@@ -1,0 +1,53 @@
+# version=v12-tp-reduce-scatter commit=b776b9a mode=t P=2 run=3
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T13:18:26-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+TP: 2 ranks, d_ff=4096 split into 2048-2048 rows/cols per rank
+forward pass: 81.646 ms slowest rank, 81.643 ms fastest rank
+compute   (ms): r0=3.667 r1=3.655
+reduce_scatter (ms): r0=77.975 r1=77.991
+routing: 0/4096 tokens routed differently, max gate weight err 4.17e-07
+output: max abs err 8.10e-01, 154452/4194304 entries outside tolerance
+FAIL
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[377,1],0]
+  Exit code:    1
+--------------------------------------------------------------------------
+# exit=1

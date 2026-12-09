@@ -1,0 +1,33 @@
+gpua095.delta.ncsa.illinois.edu
+Wed Nov 25 03:03:29 EST 2026
+f134610
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+== single
+N=4096 d_model=1024 d_ff=4096 E=128 C=1.25 cap=40
+forward: 31.283 ms (avg of 10)
+routing: 0/4096 tokens routed differently, max gate weight err 1.01e-06
+output: max abs err 8.10e-01, 117880/4194304 entries outside tolerance
+FAIL
+srun: error: gpua095: task 0: Exited with exit code 1
+== DP P=1
+forward pass: 31.285 ms slowest rank, 31.285 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 1.01e-06
+output: max abs err 8.10e-01, 114655/4194304 entries outside tolerance
+FAIL
+srun: error: gpua095: task 0: Exited with exit code 1
+== DP P=2
+forward pass: 31.047 ms slowest rank, 30.868 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 1.01e-06
+output: max abs err 8.10e-01, 169470/4194304 entries outside tolerance
+FAIL
+srun: error: gpua095: tasks 0-1: Exited with exit code 1
+== DP P=4
+forward pass: 30.960 ms slowest rank, 30.745 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 1.01e-06
+output: max abs err 8.10e-01, 245475/4194304 entries outside tolerance
+FAIL
+srun: error: gpua095: tasks 2-3: Exited with exit code 1
+srun: error: gpua095: tasks 0-1: Exited with exit code 1
