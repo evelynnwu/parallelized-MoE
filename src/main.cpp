@@ -15,6 +15,7 @@
 // and combine reads dExpertOut. With -H, each exchange copies through the host
 // vectors send_tokens/recv_tokens and send_results/recv_results.
 
+#include<algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -36,17 +37,6 @@ struct Results {
 
 static bool results_checker_helper(const Results& moe_results, const MoEData& data) {
     const MoEConfig& c = data.cfg;
-    printf("N=%d d_model=%d d_ff=%d E=%d C=%.2f cap=%d\n", c.N, c.d_model, c.d_ff, c.E, c.C, c.cap);
-
-    CudaMoE moe;
-    moe.setup(data);
-    moe.forward();  // warmup
-
-    const int iters = 10;
-    auto start = std::chrono::steady_clock::now();
-    for (int i = 0; i < iters; i++) moe.forward();  // forward() waits for the GPU
-    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    printf("forward: %.3f ms (avg of %d)\n", ms / iters, iters);
 
     // 1. Routing. Check this first: if a token goes to the wrong expert, its
     //    output row cannot match.
@@ -85,6 +75,103 @@ static void print_per_rank(const char* name, double t, int iters, int rank, int 
         for (int r = 0; r < size; r++) printf(" r%d=%.3f", r, all[r]);
         printf("\n");
     }
+}
+
+static Results tensor_execution_mode_helper(const MoEData& data, int rank, int size, bool usingGHC) {
+    const MoEConfig& c = data.cfg;
+    const int N = c.N, D = c.d_model, F = c.d_ff;
+
+    // Step 1: get the node-local rank
+    MPI_Comm node_comm;
+    MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, rank,
+                        MPI_INFO_NULL, &node_comm);
+    int local_rank;
+    MPI_Comm_rank(node_comm, &local_rank);
+    MPI_Comm_free(&node_comm);
+
+    // Step 2: slice up the W1 and W2 matrices for each expert into n parts,
+    // where n is the number of GPUs. Note that W1 has dim [d_model, d_ff] and
+    // W2 has dim [d_ff, d_model]. We split W1 by cols and W2 by rows.
+    if (F < size) {
+        if (rank == 0) fprintf(stderr, "The hidden dimesion is smaller than the number of GPUs!\n");
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
+    int ff_base = F / size;
+    int ff_rem = F % size;
+    int ff_count = ff_base + ((rank < ff_rem) ? 1 : 0);
+    int ff_first = rank * ff_base + std::min(rank, ff_rem);
+
+    // Step 3: setting up on this rank's GPU
+    CudaMoE moe;
+    moe.setup(data, 0, N, local_rank, 0, 0, 0, ff_first, ff_count);
+    if (rank == 0) {
+        printf("TP: %d ranks, d_ff=%d split into %d-%d rows/cols per rank\n", 
+                size, F, ff_base, ff_base + ((ff_rem > 0) ? 1 : 0));
+    }
+
+    // -H: for GHC multi-node runs, all-reduce through host memory
+    // otherwise MPI computes dY sum on the GPU
+    int y_count = N * D;
+    std::vector<float> y_host;
+    if (usingGHC) y_host.resize((size_t)y_count);
+
+    // timing variables
+    double t_compute = 0.0, t_allreduce = 0;
+
+    auto forward_tp = [&]() {
+        double t0 = MPI_Wtime();
+        moe.forward();
+        t_compute += MPI_Wtime() - t0;
+
+        t0 = MPI_Wtime();
+        if (usingGHC) {
+            moe.getOutput(y_host.data());
+            MPI_Allreduce(MPI_IN_PLACE, y_host.data(), y_count, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
+        }
+        else {
+            MPI_Allreduce(MPI_IN_PLACE, moe.outputBuf(), y_count, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
+        }
+        t_allreduce += MPI_Wtime() - t0;
+    };
+    
+    forward_tp();
+    t_compute = 0;
+    t_allreduce = 0;
+
+    // Step 4: Timing across multiple iterations
+    const int iters = 10;
+    MPI_Barrier(MPI_COMM_WORLD);
+    auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < iters; i++) forward_tp();
+    double my_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    my_ms = my_ms / iters;
+
+    double max_ms = 0;
+    double min_ms = 0;
+    MPI_Reduce(&my_ms, &max_ms, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    MPI_Reduce(&my_ms, &min_ms, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD);
+    if (rank == 0) printf("forward pass: %.3f ms slowest rank, %.3f ms fastest rank\n", max_ms, min_ms);
+
+    print_per_rank("compute", t_compute, iters, rank, size);
+    print_per_rank("allreduce", t_allreduce, iters, rank, size);
+
+    // Step 5: Results. Due to the allreduce in the forward_tp helper, every rank should have the complete output
+    Results moe_results;
+    if (rank == 0) {
+        moe_results.indices.resize(N);
+        moe_results.weights.resize(N);
+        moe.getRouting(moe_results.indices.data(), moe_results.weights.data());
+        if (usingGHC) {
+            moe_results.y = y_host;
+        }
+        else {
+            moe_results.y.resize((size_t)y_count);
+            moe.getOutput(moe_results.y.data());
+        }
+    }
+
+    moe_results.forward_time = max_ms;
+    return moe_results;
 }
 
 static Results expert_execution_mode_helper(const MoEData& data, int rank, int size, bool usingGHC) {
@@ -399,14 +486,6 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
-    // temporary, until tensor parallelism is implemented
-    if (execution_mode == 't') {
-        if (rank == 0) {
-            std::cerr<< "Expert and Tensor parallelism not implemented yet\n";
-        }
-        MPI_Finalize();
-        return 1;
-    } 
 
     if (size > 1 && execution_mode == 's') {
         if (rank == 0) {
@@ -462,7 +541,18 @@ int main(int argc, char** argv) {
 
     if (execution_mode == 't') {
         // to be implemented
+        Results moe_results = tensor_execution_mode_helper(data, rank, size, usingGHC);
+        bool checker_result;
+        int checker_int;
+        if (rank == 0) {
+            checker_result = results_checker_helper(moe_results, data);
+            checker_int = checker_result ? 1 : 0;
+        }
+        MPI_Bcast(&checker_int, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        MPI_Finalize();
+        return (checker_int == 1) ? 0 : 1;
     }
+
     MPI_Finalize();
     return 1;
 }

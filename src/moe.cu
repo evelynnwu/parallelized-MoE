@@ -153,7 +153,8 @@ CudaMoE::~CudaMoE() {
 }
 
 void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_num_tokens, int this_gpu_rank,
-                    int this_gpu_first_expert, int this_gpu_num_experts, int ep_ranks) {
+                    int this_gpu_first_expert, int this_gpu_num_experts, int ep_ranks, int this_gpu_slice_start,
+                    int this_gpu_within_slice_count) {
     int num_gpus = -1;
     CUDA_CHECK(cudaGetDeviceCount(&num_gpus));
     if (num_gpus <= 0) {
@@ -191,6 +192,15 @@ void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_
         exit(1);
     }
 
+    int global_F = data.cfg.d_ff;
+    int ff_start = (this_gpu_within_slice_count > 0) ? this_gpu_slice_start : 0;
+    int ff_count = (this_gpu_within_slice_count > 0) ? this_gpu_within_slice_count : global_F;
+    if (ff_start < 0 || ff_start + ff_count > global_F) {
+        fprintf(stderr, "slicing was done incorrectly, resulting in impossible combination of values!\n");
+        exit(1);
+    }
+    cfg.d_ff = ff_count;
+
     const size_t N = cfg.N, D = cfg.d_model, F = cfg.d_ff, E = cfg.E, LE = numLocalExperts;
     numSlots = E * cfg.cap;
     numRecvSlots = (size_t)numSrcBlocks * LE * cfg.cap;
@@ -223,13 +233,16 @@ void CudaMoE::setup(const MoEData& data, int this_gpu_first_token, int this_gpu_
         CUDA_CHECK(cudaMalloc(&dRecvResults, slots * D * sizeof(float)));
     }
 
-    // Weights: only this GPU's experts (all of them without EP).
-    const size_t w_first = (size_t)firstExpert * D * F;
+    size_t GF = global_F;
+    size_t w_first = (size_t)firstExpert * D * GF;
     CUDA_CHECK(cudaMemcpy(dX, data.x.data() + (size_t)this_gpu_first_token * D, N * D * sizeof(uint16_t), cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(dWg, data.Wg.data(), D * E * sizeof(float), cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(dB, data.b.data(), E * sizeof(float), cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(dW1, data.W1.data() + w_first, LE * D * F * sizeof(uint16_t), cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(dW2, data.W2.data() + w_first, LE * F * D * sizeof(uint16_t), cudaMemcpyHostToDevice));
+
+    CUDA_CHECK(cudaMemcpy2D(dW1, F * sizeof(uint16_t), data.W1.data() + w_first + ff_start, GF * sizeof(uint16_t),
+                            F * sizeof(uint16_t), LE * D, cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy2D(dW2, F * D * sizeof(uint16_t), data.W2.data() + w_first + (size_t)ff_start * D, GF * D * sizeof(uint16_t),
+                            F * D * sizeof(uint16_t), LE, cudaMemcpyHostToDevice));
 
     // x never changes between forward() calls, so convert it to fp32 once here.
     kernelHalfToFloat<<<blocks(N * D), kBlock>>>(N * D, asHalf(dX), dXfloat);
