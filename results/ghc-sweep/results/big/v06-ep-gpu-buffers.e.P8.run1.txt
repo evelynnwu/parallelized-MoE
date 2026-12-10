@@ -1,0 +1,80 @@
+# version=v06-ep-gpu-buffers commit=bdaead1 mode=e P=8 run=1
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:53:46-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+EP: 8 ranks, cap=5 per expert per sending rank, host staging
+forward pass: 76.261 ms slowest rank, 75.570 ms fastest rank
+dispatch  (ms): r0=0.803 r1=0.702 r2=0.782 r3=0.784 r4=0.770 r5=0.727 r6=0.820 r7=0.704
+comm_out  (ms): r0=39.566 r1=20.579 r2=38.752 r3=39.312 r4=40.294 r5=39.894 r6=41.009 r7=37.315
+experts   (ms): r0=7.968 r1=7.966 r2=7.928 r3=7.991 r4=7.973 r5=7.937 r6=7.927 r7=7.949
+comm_back (ms): r0=27.174 r1=46.906 r2=28.524 r3=27.561 r4=26.732 r5=27.347 r6=25.698 r7=29.891
+combine   (ms): r0=0.118 r1=0.107 r2=0.118 r3=0.118 r4=0.119 r5=0.119 r6=0.115 r7=0.119
+routing: 0/4096 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 8.10e-01, 401732/4194304 entries outside tolerance
+FAIL
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[6592,1],7]
+  Exit code:    1
+--------------------------------------------------------------------------
+# exit=1

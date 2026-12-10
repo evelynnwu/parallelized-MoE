@@ -1,0 +1,64 @@
+# version=v14-tp-shared-routing commit=c982049 mode=e P=4 run=1
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T13:15:39-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+EP: 4 ranks, cap=10 per expert per sending rank, host staging
+forward pass: 120.672 ms slowest rank, 119.844 ms fastest rank
+dispatch  (ms): r0=0.163 r1=0.163 r2=0.162 r3=0.166
+comm_out  (ms): r0=42.849 r1=40.114 r2=35.748 r3=56.425
+experts   (ms): r0=1.688 r1=1.685 r2=1.684 r3=1.687
+comm_back (ms): r0=75.449 r1=78.082 r2=82.940 r3=61.431
+combine   (ms): r0=0.139 r1=0.143 r2=0.137 r3=0.135
+routing: 0/4096 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 8.10e-01, 249821/4194304 entries outside tolerance
+FAIL
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[2544,1],0]
+  Exit code:    1
+--------------------------------------------------------------------------
+# exit=1

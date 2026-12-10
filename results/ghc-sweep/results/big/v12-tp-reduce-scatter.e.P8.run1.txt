@@ -1,0 +1,80 @@
+# version=v12-tp-reduce-scatter commit=b776b9a mode=e P=8 run=1
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:59:31-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+EP: 8 ranks, cap=5 per expert per sending rank, host staging
+forward pass: 196.895 ms slowest rank, 195.726 ms fastest rank
+dispatch  (ms): r0=0.122 r1=0.145 r2=0.120 r3=0.120 r4=0.123 r5=0.124 r6=0.123 r7=0.122
+comm_out  (ms): r0=81.630 r1=101.466 r2=59.091 r3=37.576 r4=77.158 r5=117.255 r6=79.760 r7=97.996
+experts   (ms): r0=1.116 r1=1.100 r2=1.106 r3=1.119 r4=1.112 r5=1.115 r6=1.109 r7=1.113
+comm_back (ms): r0=113.590 r1=93.756 r2=135.289 r3=157.458 r4=117.676 r5=77.831 r6=115.541 r7=97.546
+combine   (ms): r0=0.119 r1=0.084 r2=0.121 r3=0.118 r4=0.119 r5=0.117 r6=0.115 r7=0.118
+routing: 0/4096 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 8.10e-01, 407061/4194304 entries outside tolerance
+FAIL
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[4090,1],7]
+  Exit code:    1
+--------------------------------------------------------------------------
+# exit=1

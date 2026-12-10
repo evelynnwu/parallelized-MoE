@@ -1,0 +1,56 @@
+# version=v10-coalesced-dispatch commit=16d547a mode=e P=2 run=1
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:56:56-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+EP: 2 ranks, cap=20 per expert per sending rank, host staging
+forward pass: 168.570 ms slowest rank, 164.916 ms fastest rank
+dispatch  (ms): r0=0.237 r1=0.288
+comm_out  (ms): r0=93.139 r1=38.454
+experts   (ms): r0=3.215 r1=3.205
+comm_back (ms): r0=68.149 r1=126.433
+combine   (ms): r0=0.176 r1=0.188
+routing: 0/4096 tokens routed differently, max gate weight err 4.47e-07
+output: max abs err 8.10e-01, 175750/4194304 entries outside tolerance
+FAIL
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[4979,1],0]
+  Exit code:    1
+--------------------------------------------------------------------------
+# exit=1

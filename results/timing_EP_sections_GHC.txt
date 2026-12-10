@@ -1,0 +1,48 @@
+ghc46.ghc.andrew.cmu.edu
+Thu Nov 26 09:45:34 AM EST 2026
+f134610
+NVIDIA GeForce RTX 2080
+== P=1
+EP: 1 ranks, cap=500 per expert per sending rank
+forward pass: 6.946 ms slowest rank, 6.946 ms fastest rank
+dispatch  (ms): r0=2.306
+comm_out  (ms): r0=0.083
+experts   (ms): r0=2.262
+comm_back (ms): r0=0.153
+combine   (ms): r0=2.142
+routing: 0/500 tokens routed differently, max gate weight err 1.79e-07
+output: max abs err 4.48e-04, 0/24000 entries outside tolerance
+PASS
+== P=2
+EP: 2 ranks, cap=250 per expert per sending rank
+forward pass: 7.236 ms slowest rank, 7.229 ms fastest rank
+dispatch  (ms): r0=2.406 r1=2.371
+comm_out  (ms): r0=0.057 r1=0.158
+experts   (ms): r0=2.415 r1=2.286
+comm_back (ms): r0=0.097 r1=0.227
+combine   (ms): r0=2.261 r1=2.187
+routing: 0/500 tokens routed differently, max gate weight err 1.79e-07
+output: max abs err 4.48e-04, 0/24000 entries outside tolerance
+PASS
+== P=3
+EP: 3 ranks, cap=167 per expert per sending rank
+forward pass: 7.511 ms slowest rank, 7.496 ms fastest rank
+dispatch  (ms): r0=2.467 r1=2.494 r2=2.439
+comm_out  (ms): r0=0.146 r1=0.053 r2=0.236
+experts   (ms): r0=2.399 r1=2.519 r2=2.282
+comm_back (ms): r0=0.217 r1=0.095 r2=0.316
+combine   (ms): r0=2.275 r1=2.348 r2=2.223
+routing: 0/500 tokens routed differently, max gate weight err 1.79e-07
+output: max abs err 4.48e-04, 0/24000 entries outside tolerance
+PASS
+== P=4
+EP: 4 ranks, cap=125 per expert per sending rank
+forward pass: 7.767 ms slowest rank, 7.745 ms fastest rank
+dispatch  (ms): r0=2.511 r1=2.486 r2=2.561 r3=2.536
+comm_out  (ms): r0=0.218 r1=0.312 r2=0.041 r3=0.130
+experts   (ms): r0=2.450 r1=2.310 r2=2.655 r3=2.551
+comm_back (ms): r0=0.256 r1=0.410 r2=0.065 r3=0.156
+combine   (ms): r0=2.318 r1=2.228 r2=2.445 r3=2.385
+routing: 0/500 tokens routed differently, max gate weight err 1.79e-07
+output: max abs err 4.48e-04, 0/24000 entries outside tolerance
+PASS

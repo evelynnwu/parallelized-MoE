@@ -1,0 +1,68 @@
+# version=v14-tp-shared-routing commit=c982049 mode=t P=8 run=1
+# data=/tmp/evelynwu/moe/data/nodrop host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:43:01-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+TP: 8 ranks, d_ff=256 split into 32-32 rows/cols per rank
+forward pass: 6.855 ms slowest rank, 6.740 ms fastest rank
+compute   (ms): r0=0.050 r1=2.292 r2=0.045 r3=0.045 r4=0.143 r5=0.046 r6=0.046 r7=0.045
+reduce_scatter (ms): r0=5.610 r1=0.960 r2=5.600 r3=5.061 r4=5.509 r5=4.777 r6=5.701 r7=5.144
+route     (ms): r0=0.020 r1=1.231 r2=0.020 r3=0.019 r4=0.037 r5=0.020 r6=0.020 r7=0.019
+allgather (ms): r0=1.159 r1=2.257 r2=1.190 r3=1.667 r4=1.150 r5=1.906 r6=1.087 r7=1.592
+routing: 0/512 tokens routed differently, max gate weight err 2.38e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+# exit=0
