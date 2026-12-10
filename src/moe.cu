@@ -381,15 +381,22 @@ void CudaMoE::forward() {
     orderTokensByExpert();
     expertCompute();
     combine();
+    sync();
 }
 
-void CudaMoE::route() {
+void CudaMoE::sync() {
+    CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+void CudaMoE::route(int first, int count) {
     const int N = cfg.N, D = cfg.d_model, E = cfg.E;
+    if (count < 0) count = N - first;
+    if (count <= 0) return;
 
     // 1. Router: rawLogits[N, E] = x * Wg on cuBLAS, then top-1 expert and gate
     //    weight per token.
-    gemmRowMajor(cublas, N, E, D, CUDA_R_32F, dXfloat, dWg, dLogits);
-    kernelRouter<<<blocks(N), kBlock>>>(N, E, dLogits, dB, dIndices, dWeights);
+    gemmRowMajor(cublas, count, E, D, CUDA_R_32F, dXfloat + (size_t)first * D, dWg, dLogits + (size_t)first * E);
+    kernelRouter<<<blocks(count), kBlock>>>(count, E, dLogits + (size_t)first * E, dB, dIndices + first, dWeights + first);
     CUDA_CHECK(cudaGetLastError());
 }
 
@@ -409,7 +416,6 @@ void CudaMoE::orderTokensByExpert() {
     const dim3 copyGrid(blocks(D), N);  // y: one token per row of blocks, x: enough blocks to cover its D values
     kernelCopyToSlots<<<copyGrid, kBlock>>>(D, dTokenSlot, asHalf(dX), asHalf(dTokensByExpert));
     CUDA_CHECK(cudaGetLastError());
-    CUDA_CHECK(cudaDeviceSynchronize());
 }
 
 void CudaMoE::expertCompute() {
@@ -455,7 +461,6 @@ void CudaMoE::expertCompute() {
                                          dExpertOut + s * cap * D, P * blk,     // from: slot s, every P pieces
                                          blk, LE, cudaMemcpyDeviceToDevice));
     }
-    CUDA_CHECK(cudaDeviceSynchronize());
 }
 
 void CudaMoE::combine() {
@@ -469,7 +474,6 @@ void CudaMoE::combine() {
     kernelCombine<<<blocks(slots * D), kBlock>>>((int)slots, D, dSlotToken, dWeights, out, dY);
     CUDA_CHECK(cudaGetLastError());
 
-    CUDA_CHECK(cudaDeviceSynchronize());
 }
 
 void CudaMoE::getSendTokens(uint16_t* x) {
@@ -495,6 +499,11 @@ void CudaMoE::setRecvResults(const float* y) {
 void CudaMoE::getRouting(int32_t* indices, float* weights) {
     CUDA_CHECK(cudaMemcpy(indices, dIndices, cfg.N * sizeof(int32_t), cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(weights, dWeights, cfg.N * sizeof(float), cudaMemcpyDeviceToHost));
+}
+
+void CudaMoE::setRouting(int32_t* indices, float* weights) {
+    CUDA_CHECK(cudaMemcpy(dIndices, indices, cfg.N * sizeof(int32_t), cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(dWeights, weights, cfg.N * sizeof(float), cudaMemcpyHostToDevice));
 }
 
 void CudaMoE::getOutput(float* y) {
