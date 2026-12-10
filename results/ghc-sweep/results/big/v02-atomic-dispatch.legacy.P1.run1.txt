@@ -1,0 +1,8 @@
+# version=v02-atomic-dispatch commit=5ca7e49 mode=legacy P=1 run=1
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:51:19-05:00
+N=4096 d_model=1024 d_ff=4096 E=128 C=1.25 cap=40
+forward: 35.870 ms (avg of 10)
+routing: 0/4096 tokens routed differently, max gate weight err 1.01e-06
+output: max abs err 8.10e-01, 119725/4194304 entries outside tolerance
+FAIL
+# exit=1

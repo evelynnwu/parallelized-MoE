@@ -1,0 +1,113 @@
+gpua044.delta.ncsa.illinois.edu
+Thu Dec  3 22:13:17 EST 2026
+ac5a894
+-rwx------ 1 ewu7 grp_202 103016 2026-12-03_22:10:24 bin/moe
+-rw------- 1 ewu7 grp_202  19301 2026-12-03_22:08:49 src/moe.cu
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+######## correctness (nodrop: must PASS)
+== EP P=1 nodrop 
+EP: 1 ranks, cap=512 per expert per sending rank, GPU buffers
+forward pass: 0.164 ms slowest rank, 0.164 ms fastest rank
+dispatch  (ms): r0=0.092
+comm_out  (ms): r0=0.012
+experts   (ms): r0=0.035
+comm_back (ms): r0=0.011
+combine   (ms): r0=0.013
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== EP P=2 nodrop 
+[1] This process is not using the same device it did during gtl_init.
+ Current device_id 1 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+EP: 2 ranks, cap=256 per expert per sending rank, GPU buffers
+forward pass: 0.193 ms slowest rank, 0.192 ms fastest rank
+dispatch  (ms): r0=0.080 r1=0.076
+comm_out  (ms): r0=0.033 r1=0.036
+experts   (ms): r0=0.033 r1=0.033
+comm_back (ms): r0=0.033 r1=0.033
+combine   (ms): r0=0.014 r1=0.014
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== EP P=4 nodrop 
+[3] This process is not using the same device it did during gtl_init.
+ Current device_id 3 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+[2] This process is not using the same device it did during gtl_init.
+ Current device_id 2 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+[1] This process is not using the same device it did during gtl_init.
+ Current device_id 1 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+EP: 4 ranks, cap=128 per expert per sending rank, GPU buffers
+forward pass: 0.217 ms slowest rank, 0.215 ms fastest rank
+dispatch  (ms): r0=0.059 r1=0.056 r2=0.057 r3=0.055
+comm_out  (ms): r0=0.056 r1=0.059 r2=0.057 r3=0.057
+experts   (ms): r0=0.032 r1=0.030 r2=0.031 r3=0.031
+comm_back (ms): r0=0.056 r1=0.056 r2=0.055 r3=0.057
+combine   (ms): r0=0.014 r1=0.014 r2=0.014 r3=0.014
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+######## timing (big)
+== EP P=1 big 
+EP: 1 ranks, cap=40 per expert per sending rank, GPU buffers
+forward pass: 2.749 ms slowest rank, 2.749 ms fastest rank
+dispatch  (ms): r0=0.866
+comm_out  (ms): r0=0.019
+experts   (ms): r0=1.774
+comm_back (ms): r0=0.031
+combine   (ms): r0=0.058
+routing: 0/4096 tokens routed differently, max gate weight err 1.86e-07
+output: max abs err 8.10e-01, 120034/4194304 entries outside tolerance
+FAIL
+srun: error: gpua044: task 0: Exited with exit code 1
+== EP P=2 big 
+[1] This process is not using the same device it did during gtl_init.
+ Current device_id 1 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+EP: 2 ranks, cap=20 per expert per sending rank, GPU buffers
+forward pass: 2.041 ms slowest rank, 2.040 ms fastest rank
+dispatch  (ms): r0=0.837 r1=0.843
+comm_out  (ms): r0=0.074 r1=0.067
+experts   (ms): r0=0.998 r1=0.997
+comm_back (ms): r0=0.100 r1=0.101
+combine   (ms): r0=0.031 r1=0.031
+routing: 0/4096 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 7.31e-01, 167208/4194304 entries outside tolerance
+FAIL
+srun: error: gpua044: task 0: Exited with exit code 1
+srun: error: gpua044: task 1: Exited with exit code 1
+== EP P=4 big 
+[3] This process is not using the same device it did during gtl_init.
+ Current device_id 3 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+[1] This process is not using the same device it did during gtl_init.
+ Current device_id 1 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+[2] This process is not using the same device it did during gtl_init.
+ Current device_id 2 original device_id 0.
+ Use of IPC is disabled from this point. IPC PUT protocol may be used instead 
+EP: 4 ranks, cap=10 per expert per sending rank, GPU buffers
+forward pass: 1.692 ms slowest rank, 1.688 ms fastest rank
+dispatch  (ms): r0=0.782 r1=0.809 r2=0.787 r3=0.786
+comm_out  (ms): r0=0.116 r1=0.091 r2=0.107 r3=0.105
+experts   (ms): r0=0.644 r1=0.644 r2=0.643 r3=0.643
+comm_back (ms): r0=0.127 r1=0.125 r2=0.129 r3=0.130
+combine   (ms): r0=0.023 r1=0.022 r2=0.022 r3=0.023
+routing: 0/4096 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 8.10e-01, 259889/4194304 entries outside tolerance
+FAIL
+srun: error: gpua044: tasks 0-1,3: Exited with exit code 1
+srun: error: gpua044: task 2: Exited with exit code 1
+== DP P=4 big
+forward pass: 2.409 ms slowest rank, 2.393 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 8.10e-01, 257919/4194304 entries outside tolerance
+FAIL
+srun: error: gpua044: tasks 1-3: Exited with exit code 1
+srun: error: gpua044: task 0: Exited with exit code 1

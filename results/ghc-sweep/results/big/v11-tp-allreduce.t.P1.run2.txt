@@ -1,0 +1,49 @@
+# version=v11-tp-allreduce commit=d49e3ca mode=t P=1 run=2
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T13:17:05-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+TP: 1 ranks, d_ff=4096 split into 4096-4096 rows/cols per rank
+forward pass: 8.280 ms slowest rank, 8.280 ms fastest rank
+compute   (ms): r0=6.538
+allreduce (ms): r0=1.743
+routing: 0/4096 tokens routed differently, max gate weight err 4.17e-07
+output: max abs err 5.71e-01, 135585/4194304 entries outside tolerance
+FAIL
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[1076,1],0]
+  Exit code:    1
+--------------------------------------------------------------------------
+# exit=1

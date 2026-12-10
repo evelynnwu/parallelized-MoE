@@ -1,0 +1,61 @@
+# version=v12-tp-reduce-scatter commit=b776b9a mode=t P=4 run=2
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T13:18:33-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+TP: 4 ranks, d_ff=4096 split into 1024-1024 rows/cols per rank
+forward pass: 121.506 ms slowest rank, 121.091 ms fastest rank
+compute   (ms): r0=2.207 r1=2.202 r2=2.204 r3=2.214
+reduce_scatter (ms): r0=119.195 r1=119.303 r2=118.887 r3=119.101
+routing: 0/4096 tokens routed differently, max gate weight err 4.17e-07
+output: max abs err 5.71e-01, 159405/4194304 entries outside tolerance
+FAIL
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[176,1],0]
+  Exit code:    1
+--------------------------------------------------------------------------
+# exit=1

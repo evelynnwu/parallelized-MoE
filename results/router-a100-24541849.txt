@@ -1,0 +1,53 @@
+gpua016.delta.ncsa.illinois.edu
+Wed Nov 25 23:32:19 EST 2026
+a463345
+-rwx------ 1 ewu7 grp_202 93872 2026-11-25_17:56:45 bin/moe
+-rw------- 1 ewu7 grp_202 11392 2026-11-25_17:56:29 src/moe.cu
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+NVIDIA A100-SXM4-40GB
+######## correctness (nodrop: must PASS)
+== single nodrop
+N=512 d_model=64 d_ff=256 E=8 C=8.00 cap=512
+forward: 0.170 ms (avg of 10)
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== DP P=2 nodrop
+forward pass: 0.162 ms slowest rank, 0.159 ms fastest rank
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+== DP P=4 nodrop
+forward pass: 0.138 ms slowest rank, 0.134 ms fastest rank
+routing: 0/512 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+######## timing (big: FAIL from drops expected, routing must be 0 mismatches)
+== single big
+N=4096 d_model=1024 d_ff=4096 E=128 C=1.25 cap=40
+forward: 4.598 ms (avg of 10)
+routing: 0/4096 tokens routed differently, max gate weight err 1.86e-07
+output: max abs err 8.10e-01, 110723/4194304 entries outside tolerance
+FAIL
+srun: error: gpua016: task 0: Exited with exit code 1
+== DP P=1 big
+forward pass: 4.574 ms slowest rank, 4.574 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 1.86e-07
+output: max abs err 8.10e-01, 116334/4194304 entries outside tolerance
+FAIL
+srun: error: gpua016: task 0: Exited with exit code 1
+== DP P=2 big
+forward pass: 4.362 ms slowest rank, 4.351 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 2.68e-07
+output: max abs err 8.10e-01, 168508/4194304 entries outside tolerance
+FAIL
+srun: error: gpua016: tasks 0-1: Exited with exit code 1
+== DP P=4 big
+forward pass: 4.283 ms slowest rank, 4.220 ms fastest rank
+routing: 0/4096 tokens routed differently, max gate weight err 2.98e-07
+output: max abs err 8.10e-01, 246328/4194304 entries outside tolerance
+FAIL
+srun: error: gpua016: tasks 2-3: Exited with exit code 1
+srun: error: gpua016: tasks 0-1: Exited with exit code 1

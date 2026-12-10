@@ -1,0 +1,8 @@
+# version=v01-baseline commit=91c65e8 mode=legacy P=1 run=1
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:51:17-05:00
+N=4096 d_model=1024 d_ff=4096 E=128 C=1.25 cap=40
+forward: 74.111 ms (avg of 10)
+routing: 0/4096 tokens routed differently, max gate weight err 1.01e-06
+output: max abs err 1.70e-04, 0/4194304 entries outside tolerance
+PASS
+# exit=0

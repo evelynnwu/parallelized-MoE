@@ -1,0 +1,52 @@
+# version=v11-tp-allreduce commit=d49e3ca mode=e P=1 run=1
+# data=/tmp/evelynwu/moe/data/big host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:57:44-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+EP: 1 ranks, cap=40 per expert per sending rank, host staging
+forward pass: 16.029 ms slowest rank, 16.029 ms fastest rank
+dispatch  (ms): r0=0.336
+comm_out  (ms): r0=3.008
+experts   (ms): r0=6.301
+comm_back (ms): r0=6.115
+combine   (ms): r0=0.269
+routing: 0/4096 tokens routed differently, max gate weight err 4.17e-07
+output: max abs err 8.10e-01, 139645/4194304 entries outside tolerance
+FAIL
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[4628,1],0]
+  Exit code:    1
+--------------------------------------------------------------------------
+# exit=1

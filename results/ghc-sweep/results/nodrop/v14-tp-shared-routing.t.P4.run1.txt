@@ -1,0 +1,52 @@
+# version=v14-tp-shared-routing commit=c982049 mode=t P=4 run=1
+# data=/tmp/evelynwu/moe/data/nodrop host=ghc46.ghc.andrew.cmu.edu gpu=NVIDIA GeForce RTX 2080 date=2026-12-09T12:43:00-05:00
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+TP: 4 ranks, d_ff=256 split into 64-64 rows/cols per rank
+forward pass: 2.745 ms slowest rank, 2.639 ms fastest rank
+compute   (ms): r0=0.048 r1=0.074 r2=0.049 r3=0.050
+reduce_scatter (ms): r0=1.585 r1=1.584 r2=1.796 r3=1.946
+route     (ms): r0=0.020 r1=0.030 r2=0.020 r3=0.020
+allgather (ms): r0=1.007 r1=0.950 r2=0.819 r3=0.728
+routing: 0/512 tokens routed differently, max gate weight err 2.38e-07
+output: max abs err 4.42e-04, 0/32768 entries outside tolerance
+PASS
+# exit=0

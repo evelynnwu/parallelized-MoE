@@ -1,0 +1,33 @@
+e.P2.run1.txt:forward pass: 81.861 ms slowest rank, 81.824 ms fastest rank
+e.P2.run1.txt:dispatch  (ms): r0=0.237 r1=2.483
+e.P2.run1.txt:comm_out  (ms): r0=26.690 r1=24.200
+e.P2.run1.txt:experts   (ms): r0=3.223 r1=6.639
+e.P2.run1.txt:comm_back (ms): r0=51.493 r1=47.902
+e.P2.run1.txt:combine   (ms): r0=0.182 r1=0.635
+e.P4.run1.txt:forward pass: 106.962 ms slowest rank, 104.643 ms fastest rank
+e.P4.run1.txt:dispatch  (ms): r0=0.162 r1=0.170 r2=0.163 r3=0.165
+e.P4.run1.txt:comm_out  (ms): r0=27.835 r1=48.163 r2=31.993 r3=46.805
+e.P4.run1.txt:experts   (ms): r0=1.693 r1=1.668 r2=1.682 r3=1.684
+e.P4.run1.txt:comm_back (ms): r0=76.820 r1=55.552 r2=72.987 r3=55.851
+e.P4.run1.txt:combine   (ms): r0=0.138 r1=0.131 r2=0.137 r3=0.137
+e.P8.run1.txt:forward pass: 146.913 ms slowest rank, 146.040 ms fastest rank
+e.P8.run1.txt:dispatch  (ms): r0=0.119 r1=0.133 r2=0.118 r3=0.121 r4=0.119 r5=0.123 r6=0.123 r7=0.122
+e.P8.run1.txt:comm_out  (ms): r0=83.089 r1=65.393 r2=41.190 r3=46.519 r4=31.067 r5=70.266 r6=67.346 r7=82.385
+e.P8.run1.txt:experts   (ms): r0=1.113 r1=1.104 r2=1.108 r3=1.114 r4=1.115 r5=1.112 r6=1.108 r7=1.112
+e.P8.run1.txt:comm_back (ms): r0=61.808 r1=79.557 r2=104.012 r3=98.291 r4=113.621 r5=75.086 r6=77.547 r7=63.175
+e.P8.run1.txt:combine   (ms): r0=0.121 r1=0.101 r2=0.117 r3=0.117 r4=0.119 r5=0.118 r6=0.116 r7=0.119
+t.P2.run1.txt:forward pass: 135.243 ms slowest rank, 132.102 ms fastest rank
+t.P2.run1.txt:compute   (ms): r0=3.374 r1=3.379
+t.P2.run1.txt:reduce_scatter (ms): r0=123.202 r1=109.826
+t.P2.run1.txt:route     (ms): r0=0.208 r1=0.222
+t.P2.run1.txt:allgather (ms): r0=8.459 r1=18.675
+t.P4.run1.txt:forward pass: 126.837 ms slowest rank, 126.468 ms fastest rank
+t.P4.run1.txt:compute   (ms): r0=1.917 r1=3.934 r2=1.913 r3=1.920
+t.P4.run1.txt:reduce_scatter (ms): r0=123.013 r1=116.477 r2=121.898 r3=121.440
+t.P4.run1.txt:route     (ms): r0=0.156 r1=1.009 r2=0.160 r3=0.174
+t.P4.run1.txt:allgather (ms): r0=1.750 r1=5.048 r2=2.654 r3=3.107
+t.P8.run1.txt:forward pass: 150.270 ms slowest rank, 149.871 ms fastest rank
+t.P8.run1.txt:compute   (ms): r0=1.150 r1=1.151 r2=1.147 r3=1.148 r4=1.150 r5=1.148 r6=1.149 r7=1.150
+t.P8.run1.txt:reduce_scatter (ms): r0=147.204 r1=145.196 r2=145.819 r3=145.058 r4=145.263 r5=145.469 r6=144.612 r7=145.420
+t.P8.run1.txt:route     (ms): r0=0.129 r1=0.132 r2=0.130 r3=0.135 r4=0.130 r5=0.131 r6=0.131 r7=0.139
+t.P8.run1.txt:allgather (ms): r0=1.785 r1=3.454 r2=3.005 r3=3.772 r4=3.688 r5=3.122 r6=4.122 r7=3.425
