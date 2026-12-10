@@ -96,7 +96,18 @@ info:
 	@echo "GPU_ARCHS: $(GPU_ARCHS)"
 	@nvidia-smi --query-gpu=index,name,compute_cap,memory.total --format=csv 2>/dev/null || echo "nvidia-smi: not available"
 
-clean:
-	rm -rf $(OBJDIR) $(BINDIR)
+# Submission packaging (same idea as asst4's handin.tar).
+HANDIN_FILES = Makefile README.md sequential_moe.py \
+	src/*.cpp src/*.h src/*.cu \
+	sanity/*.cpp sanity/*.h sanity/*.cu \
+	scripts/*.py scripts/*.sbatch scripts/aws/* scripts/delta/* scripts/ghc/*
 
-.PHONY: all check check-all check-big run info clean
+handin: handin.tgz
+
+handin.tgz: $(HANDIN_FILES)
+	tar czvf handin.tgz $(HANDIN_FILES)
+
+clean:
+	rm -rf $(OBJDIR) $(BINDIR) handin.tgz
+
+.PHONY: all check check-all check-big run info clean handin
