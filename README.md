@@ -3,12 +3,15 @@
 This project is an exploration of parallelizing Mixture-of-Experts. We split one MoE layer across several GPUs with MPI, testing three types of parallelism (data, expert, and tensor parallelism).
 
 ## Backgoround of Mixture of Experts
-
+<img width="1233" height="639" alt="image" src="https://github.com/user-attachments/assets/3fc2661f-11a0-4653-92b0-bd339aae9274" />
 Large language models are made of layers, and many recent models (Mixtral, DeepSeek, Switch Transformer) use a **Mixture-of-Experts (MoE)** layer. An ordinary layer sends every word, or _token_, through one large neural network. An MoE layer has many smaller networks instead, called **experts**, plus a small **router** that picks one expert for each token.
 
 The model can then have a huge number of parameters, while each token only uses a small part of them. The catch is that the work is uneven and hard to schedule: you don't know which expert a token goes to until the router decides, some experts get many more tokens than others, and the experts' weights are too big to keep close to every processor.
 
-Each expert can also take only a fixed number of tokens (its capacity). Tokens beyond that are dropped, which is how real MoE models behave too.
+Each expert can also take only a fixed number of tokens (its capacity). Tokens beyond that are dropped.
+<img width="1171" height="739" alt="Expert Parallelism" src="https://github.com/user-attachments/assets/72aafd2b-8829-48b7-803f-3c8fc8cc44ca" />
+<img width="720" height="432" alt="Data and Tensor Parallelism" src="https://github.com/user-attachments/assets/85686bc8-6dd7-4e98-a594-891fd7b14925" />
+
 
 ## Results
 
