@@ -26,7 +26,7 @@ Detailed results are in [`results/README.md`](results/README.md).
 Running our full speec requires an NVIDIA GPU, the CUDA toolkit with cuBLAS, an MPI library, and PyTorch (for the reference version).
 
 ```
-make                          # builds bin/moe and the sanity-check programs
+make                          # builds bin/moe
 make check                    # makes a small test case and checks bin/moe against it
 make check-all                # also tests token dropping, no dropping and odd sizes
 ```
@@ -46,5 +46,4 @@ The program prints the time per stage for each GPU, then `PASS` or `FAIL`. Expec
 
 - `make GPU_ARCHS=75` builds for one GPU type only: 75 for GHC's RTX 2080, 70 for a V100, 80 for an A100.
 - `make info` shows which compilers and GPU the build will use.
-- `make run` runs the toolchain sanity checks (a CUDA kernel, a cuBLAS multiply and an MPI exchange between GPUs). Try this first on a new machine.
 - `sequential_moe.py --help` lists the layer settings: number of tokens, model size, number of experts, capacity, and how lopsided the routing is.

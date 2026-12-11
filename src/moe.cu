@@ -173,7 +173,7 @@ __global__ void kernelCombine(int numSlots, int D, const int32_t* slotToken,
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// cuBLAS helper (from sanity/cublas_test.cu)
+// cuBLAS helper
 ////////////////////////////////////////////////////////////////////////////////
 
 // Row-major C[M,N] = A[M,K] * B[K,N]; A and B have type `in` (CUDA_R_16F for the

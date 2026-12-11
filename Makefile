@@ -1,9 +1,8 @@
-#   make                     build everything into bin/
+#   make                     build bin/moe
 #   make GPU_ARCHS=75        build only for specific type of GPU (75 = GHC RTX 2080, 70 = PSC V100)
 #   make check               generate data/small with sequential_moe.py, run bin/moe on it
 #   make check-all           same for every case in CASES (drops, no drops, odd sizes)
 #   make check-big           proposal-sized layer, data written to BIG_DIR
-#   make run                 run the three sanity checks on the current machine
 
 NVCC      ?= nvcc
 MPICXX    ?= mpicxx
@@ -27,7 +26,7 @@ LDLIBS    := -lcudart
 
 OBJDIR := objs
 BINDIR := bin
-BINS   := $(BINDIR)/moe $(BINDIR)/hello_cuda $(BINDIR)/cublas_test $(BINDIR)/mpi_hello
+BINS   := $(BINDIR)/moe
 
 all: $(BINS)
 
@@ -63,30 +62,8 @@ check-big: $(BINDIR)/moe
 	python3 sequential_moe.py --out $(BIG_DIR) --N 4096 --d_model 1024 --E 128
 	./$(BINDIR)/moe $(BIG_DIR)
 
-# Sanity checks
-
-$(BINDIR)/hello_cuda: sanity/hello_cuda.cu sanity/common.h | $(BINDIR)
-	$(NVCC) $(NVCCFLAGS) $< -o $@
-
-$(BINDIR)/cublas_test: sanity/cublas_test.cu sanity/common.h | $(BINDIR)
-	$(NVCC) $(NVCCFLAGS) $< -o $@ $(if $(MATH_LIBS),-L$(MATH_LIBS) -Xlinker -rpath=$(MATH_LIBS)) -lcublas
-
-$(OBJDIR)/mpi_hello.o: sanity/mpi_hello.cpp sanity/gpu_smoke.h | $(OBJDIR)
-	$(MPICXX) $(CXXFLAGS) -c $< -o $@
-
-$(OBJDIR)/gpu_smoke.o: sanity/gpu_smoke.cu sanity/gpu_smoke.h sanity/common.h | $(OBJDIR)
-	$(NVCC) $(NVCCFLAGS) -c $< -o $@
-
-$(BINDIR)/mpi_hello: $(OBJDIR)/mpi_hello.o $(OBJDIR)/gpu_smoke.o | $(BINDIR)
-	$(MPICXX) $^ -o $@ $(LDFLAGS) $(LDLIBS)
-
 $(OBJDIR) $(BINDIR):
 	mkdir -p $@
-
-run: all
-	./$(BINDIR)/hello_cuda
-	./$(BINDIR)/cublas_test
-	HWLOC_COMPONENTS=-gl mpirun -np 2 ./$(BINDIR)/mpi_hello
 
 info:
 	@echo "nvcc:      $$(which $(NVCC) 2>/dev/null || echo 'not found')"
@@ -97,10 +74,9 @@ info:
 	@nvidia-smi --query-gpu=index,name,compute_cap,memory.total --format=csv 2>/dev/null || echo "nvidia-smi: not available"
 
 # Submission packaging (same idea as asst4's handin.tar).
+# The code, plus the reference version that generates and checks the test data.
 HANDIN_FILES = Makefile README.md sequential_moe.py \
-	src/*.cpp src/*.h src/*.cu \
-	sanity/*.cpp sanity/*.h sanity/*.cu \
-	scripts/*.py scripts/*.sbatch scripts/aws/* scripts/delta/* scripts/ghc/*
+	src/*.cpp src/*.h src/*.cu
 
 handin: handin.tgz
 
@@ -110,4 +86,4 @@ handin.tgz: $(HANDIN_FILES)
 clean:
 	rm -rf $(OBJDIR) $(BINDIR) handin.tgz
 
-.PHONY: all check check-all check-big run info clean handin
+.PHONY: all check check-all check-big info clean handin
